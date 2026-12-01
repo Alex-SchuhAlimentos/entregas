@@ -688,7 +688,7 @@ async function gerarRotas(){
     fora.forEach(p=>{ if(!temLocal(p)){ seq.push(p); return; } const P=[GARAGEM,...seq.map(pt),GARAGEM]; let bk=seq.length,bc=1e9;
       for(let i=0;i<=seq.length;i++){ const c=kmRod(P[i],p)+kmRod(p,P[i+1])-kmRod(P[i],P[i+1]); if(c<bc){bc=c;bk=i;} } seq.splice(bk,0,p); });
     const o=lerObs(rs[0].obs), placa=(S.cfg.placas||[]).includes(rs[0].placa)?rs[0].placa:"";
-    return {id:null,data,placa,mot:o.mot,aux:o.aux,saidaPrev:o.saida||"07:00",nomeRota:rota?nomeRotaCurto(rota.nome):(()=>{ const c={}; seq.forEach(p=>{ if(p.cid) c[p.cid]=(c[p.cid]||0)+1; }); const m=Object.entries(c).sort((x,y)=>y[1]-x[1])[0]; return m?nomeRotaCurto(m[0]):""; })(),romaneios:rs.map(r=>r.cod),paradas:seq};
+    return {id:null,_gerada:true,data,placa,mot:o.mot,aux:o.aux,saidaPrev:o.saida||"07:00",nomeRota:rota?nomeRotaCurto(rota.nome):(()=>{ const c={}; seq.forEach(p=>{ if(p.cid) c[p.cid]=(c[p.cid]||0)+1; }); const m=Object.entries(c).sort((x,y)=>y[1]-x[1])[0]; return m?nomeRotaCurto(m[0]):""; })(),romaneios:rs.map(r=>r.cod),paradas:seq};
   });
   // já existe rota salva nessa data do mesmo caminhão ou com o mesmo romaneio? então atualiza a existente (não duplica)
   let atual=0; rascs.forEach(r=>{ const ex=S.rotasDia.find(x=>x.data===data&&((r.placa&&x.placa===r.placa)||(x.romaneios||[]).some(c=>r.romaneios.includes(Number(c)))));
@@ -1076,7 +1076,11 @@ async function acaoRoteirizar(a,el){
     if(lista.some(r=>!r.placa||!r.paradas.length)){ toast("Toda rota precisa de caminhão e paradas."); return; }
     S.salvando=true; render(); let ok=0;
     for(const r of lista){ previsoes(r); r.paradas.forEach((p,i)=>{ if(p.st==="pend") p.ordPlan=i+1; });
-      try{ const s=await api("api_salvarRota",S.token,JSON.parse(JSON.stringify(r))); r.id=s.id; ok++; }catch(err){ toast("Não salvou "+r.placa+": "+err.message); } }
+      try{ const s=await api("api_salvarRota",S.token,JSON.parse(JSON.stringify(r))); r.id=s.id; ok++;
+        if(r._gerada){ // Gerar Rota substitui: apaga rotas antigas da mesma data (mesmo caminhão ou romaneio) ainda não iniciadas
+          for(const x of S.rotasDia.filter(x=>x.id!==r.id&&x.data===r.data&&x.st==="plan"&&((r.placa&&x.placa===r.placa)||(x.romaneios||[]).some(c=>(r.romaneios||[]).includes(Number(c))))))
+            { try{ await api("api_excluirRota",S.token,x.id); }catch(e){} } }
+      }catch(err){ toast("Não salvou "+r.placa+": "+err.message); } }
     S.salvando=false; if(ok===lista.length){ toast(ok>1?`${ok} rotas salvas. Já aparecem para os motoristas.`:"Rota salva. Já aparece para o motorista."); if(a==="salvarTodas"){ S.rasc=[]; novaRota(e.data);} }
     carregarDia(e.data); return; }
   if(a==="excluir"){ if(!S.confExc){ S.confExc=true; render(); return; } try{ await api("api_excluirRota",S.token,e.id); toast("Rota excluída."); novaRota(e.data); }catch(err){ toast(err.message); } S.confExc=false; carregarDia(e.data); return; }
