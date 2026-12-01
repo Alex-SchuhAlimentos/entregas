@@ -381,7 +381,7 @@ async function acaoAbast(a){
 function vMotorista(){
   let h=htmlSync();
   if(S.abAberto) return h+vAbastecimento();
-  if(!(S.me&&S.me.perfil==="AJUDANTE")) h+=`<div class="row" style="margin-bottom:12px;justify-content:flex-end"><button class="mini" data-a="abrirAbast">⛽ Registrar abastecimento</button></div>`;
+  h+=`<div class="row" style="margin-bottom:12px;justify-content:flex-end"><button class="mini" data-a="abrirAbast">⛽ Registrar abastecimento</button></div>`;
   const l=rotasHoje();
   if(!l.length) return h+`<div class="card empty"><h3>Nenhuma rota sua para hoje (${dBR(hoje())})</h3><p>Quando a logística salvar a rota, ela aparece aqui. Abra o app com Wi-Fi na garagem para baixar a rota do dia.</p><button data-a="recarregar">Procurar de novo</button></div>`+rodapeMot();
   const r=rotaSel();
