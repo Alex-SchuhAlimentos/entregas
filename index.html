@@ -229,8 +229,8 @@ function entrouOk(){
 }
 function montarAbas(){
   const t=$("#tabs"); if(!S.me){ t.hidden=true; return; }
-  const abas = S.me.perfil==="GESTOR" ? [["motorista","Motorista"],["roteirizar","Roteirizar"],/* aba Separação fica de reserva (o ERP já imprime na ordem da rota): ["separacao","Separação"], */["painel","Painel"],["premio","🏆 Prêmio"],["canhotos","Canhotos"],["usuarios","Usuários"],["sair","Sair"]] : [["motorista","Minhas entregas"],["sair","Sair"]];
-  t.innerHTML = abas.map(([v,n])=>`<button data-tab="${v}" class="${S.view===v?"on":""}">${n}</button>`).join(""); t.hidden=false;
+  const abas = S.me.perfil==="GESTOR" ? [["motorista","Motorista"],["roteirizar","Roteirizar"],/* aba Separação fica de reserva (o ERP já imprime na ordem da rota): ["separacao","Separação"], */["painel","Painel"],["premio","🏆 Prêmio"],["canhotos","Canhotos"],["usuarios","Usuários"],["sair","Sair"]] : [];
+  t.innerHTML = abas.map(([v,n])=>`<button data-tab="${v}" class="${S.view===v?"on":""}">${n}</button>`).join(""); t.hidden=!abas.length; // motorista/ajudante: sem abas (Sair fica no rodapé)
 }
 function vLogin(){
   return `<div class="login card grid"><div><h2>Entrar</h2><p class="small mut" style="margin:4px 0 0">Use o usuário que a logística cadastrou para você.</p></div>
@@ -321,12 +321,12 @@ async function sincronizar(){
 function barraSync(){ const el=$("#syncbar"); if(el) el.outerHTML=htmlSync(); }
 function htmlSync(){
   const fotos=S.fila.filter(j=>j.tipo==="foto"||j.tipo==="abast").length, regs=S.fila.filter(j=>j.tipo!=="foto"&&j.tipo!=="pos").length;
+  // linha curta e sem termos técnicos: o motorista só precisa saber se está tudo enviado ou guardado
   let cls="", txt="Tudo enviado";
-  if(S.fila.length){ cls = (S.online&&!S.sync.erro)?"pend":"off";
-    txt = `${regs?regs+" registro(s)":""}${regs&&fotos?" e ":""}${fotos?fotos+" foto(s)":""} guardados no celular · ${S.sync.rodando?"enviando…":(S.online&&!S.sync.erro?"envio em instantes":"envia sozinho quando tiver sinal")}`; }
-  else if(!S.online){ cls="off"; txt="Sem sinal — pode continuar trabalhando, tudo fica guardado"; }
-  const gps = S.pos ? `GPS ok (±${Math.round(S.pos.acc)} m)` : (S.gpsErro? "GPS desligado" : "GPS buscando…");
-  return `<div id="syncbar" class="syncbar ${cls}"><span class="dot"></span><span class="grow">${esc(txt)}</span><span class="dim">${esc(gps)}</span>${S.fila.length&&S.online&&!S.sync.rodando?`<button class="mini" data-a="enviarJa">Enviar agora</button>`:""}</div>`;
+  if(S.fila.length){ cls=(S.online&&!S.sync.erro)?"pend":"off"; txt=(S.online&&!S.sync.erro)?"Enviando…":"Sem sinal · está guardado no celular"; }
+  else if(!S.online){ cls="off"; txt="Sem sinal · pode continuar"; }
+  const gps = S.pos ? "GPS ok" : (S.gpsErro? "Ligue o GPS" : "GPS…");
+  return `<div id="syncbar" class="syncbar ${cls}"><span class="dot"></span><span class="grow">${esc(txt)}</span><span class="dim">${esc(gps)}</span>${S.fila.length&&S.online&&S.sync.erro&&!S.sync.rodando?`<button class="mini" data-a="enviarJa">Tentar de novo</button>`:""}</div>`;
 }
 let gpsWatch=null;
 function iniciarGps(){
@@ -352,7 +352,7 @@ function vAbastecimento(){
       <label class="f"><span class="lbl">Litros *</span><input id="abLitros" inputmode="decimal" value="${esc(f.litros||"")}" placeholder="Ex.: 180,5"></label>
       <label class="f"><span class="lbl">Valor total (R$)</span><input id="abValor" inputmode="decimal" value="${esc(f.valor||"")}" placeholder="Ex.: 1.120,00"></label>
       <label class="f"><span class="lbl">Posto</span><input id="abPosto" value="${esc(f.posto||"")}" placeholder="Nome / cidade"></label></div>
-    <label class="row small"><input type="checkbox" id="abCheio" ${f.cheio!==false?"checked":""} style="min-height:auto"> Completei o tanque</label>
+    <label class="small" style="display:flex;align-items:center;gap:10px;cursor:pointer"><input type="checkbox" id="abCheio" ${f.cheio!==false?"checked":""} style="min-height:auto;width:22px;height:22px;flex:none;margin:0"> Completei o tanque</label>
     <span class="lbl">Foto do cupom ou da NF do abastecimento (obrigatória)</span>
     ${f.url?`<img class="photo-prev" src="${f.url}" alt="Foto do cupom">`:""}
     <button class="${f.url?"":"pri"}" data-a="fotoAbast" style="min-height:56px">${f.url?"Tirar outra foto":"FOTOGRAFAR CUPOM / NF"}</button>
@@ -383,29 +383,29 @@ function vMotorista(){
   if(S.abAberto) return h+vAbastecimento();
   if(!(S.me&&S.me.perfil==="AJUDANTE")) h+=`<div class="row" style="margin-bottom:12px;justify-content:flex-end"><button class="mini" data-a="abrirAbast">⛽ Registrar abastecimento</button></div>`;
   const l=rotasHoje();
-  if(!l.length) return h+`<div class="card empty"><h3>Nenhuma rota sua para hoje (${dBR(hoje())})</h3><p>Quando a logística salvar a rota, ela aparece aqui. Abra o app com Wi-Fi na garagem para baixar a rota do dia.</p><button data-a="recarregar">Procurar de novo</button></div>`;
+  if(!l.length) return h+`<div class="card empty"><h3>Nenhuma rota sua para hoje (${dBR(hoje())})</h3><p>Quando a logística salvar a rota, ela aparece aqui. Abra o app com Wi-Fi na garagem para baixar a rota do dia.</p><button data-a="recarregar">Procurar de novo</button></div>`+rodapeMot();
   const r=rotaSel();
   if(l.length>1||!r) h+=`<div class="card row" style="margin-bottom:14px"><label class="f grow"><span class="lbl">Rota de hoje</span>
     <select id="selRota"><option value="">Escolha…</option>${l.map(x=>`<option value="${esc(x.id)}" ${r&&r.id===x.id?"selected":""}>${esc(x.placa)} · ${esc(x.mot||"")} · ${x.paradas.length} entregas</option>`).join("")}</select></label></div>`;
-  if(!r) return h;
+  if(!r) return h+rodapeMot();
   const tot=r.paradas.length, feitas=r.paradas.filter(p=>p.st==="ok"||p.st==="oc").length;
-  h+=`<div class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between"><div><span class="lbl">${esc(r.placa)} · ${esc(r.mot||"")}</span><h2 class="num">${feitas} de ${tot} entregas</h2></div>
-    <div class="row small mut"><span>${fmtN(r.kmPlan)} km previstos</span><span>Retorno previsto ${hBR(r.retornoPrev)}</span>${r.ini?`<span>Saiu ${hBR(r.ini)}</span>`:""}</div></div>
-    <div class="prog" style="margin-top:10px"><i style="width:${pct(feitas,tot)||0}%"></i></div></div>`;
-  if(r.st==="fim") return h+`<div class="card empty"><h3>Rota finalizada às ${hBR(r.fim)}</h3><p>Jornada de ${fmtMin(minEntre(r.ini,r.fim))}. Bom descanso!</p></div>`+listaParadas(r);
+  h+=`<div class="card" style="margin-bottom:12px;padding:10px 14px"><div class="row" style="justify-content:space-between;align-items:center"><b class="num" style="font-size:18px">${feitas} de ${tot} entregas</b><span class="small mut">${esc(r.placa)}</span></div>
+    <div class="prog" style="margin-top:8px"><i style="width:${pct(feitas,tot)||0}%"></i></div></div>`;
+  if(r.st==="fim") return h+`<div class="card empty"><h3>Rota finalizada às ${hBR(r.fim)}</h3><p>Jornada de ${fmtMin(minEntre(r.ini,r.fim))}. Bom descanso!</p></div>`+listaParadas(r)+rodapeMot();
   if(!r.ini) return h+`<div class="card grid"><h3>Antes de sair da garagem</h3><label class="f"><span class="lbl">Km do odômetro (opcional)</span><input id="kmIni" inputmode="numeric" placeholder="Ex.: 154320"></label>
-    <button class="big pri" data-a="iniciar">INICIAR ROTA</button></div>`+listaParadas(r);
+    <button class="big pri" data-a="iniciar">INICIAR ROTA</button></div>`+listaParadas(r)+rodapeMot();
   const p=paradaAtual(r);
   if(!p) return h+`<div class="card grid"><h3>Todas as entregas registradas</h3><label class="f"><span class="lbl">Km do odômetro na chegada (opcional)</span><input id="kmFim" inputmode="numeric"></label>
-    <button class="big pri" data-a="finalizar">FINALIZAR ROTA (CHEGUEI NA GARAGEM)</button></div>`+listaParadas(r);
-  return h+cartaoParada(r,p)+listaParadas(r);
+    <button class="big pri" data-a="finalizar">FINALIZAR ROTA (CHEGUEI NA GARAGEM)</button></div>`+listaParadas(r)+rodapeMot();
+  return h+cartaoParada(r,p)+listaParadas(r)+rodapeMot();
 }
+function rodapeMot(){ return S.me&&S.me.perfil!=="GESTOR"?`<div style="text-align:center;margin:22px 0 8px"><button class="ghost small" data-tab="sair" style="min-height:36px">Sair do app</button></div>`:""; }
 function cartaoParada(r,p){
   const ordem=r.paradas.indexOf(p)+1, f=S.form[p.k]||{};
   let h=`<div class="card stop-now grid" style="margin-bottom:14px"><div><div class="ord">Parada ${ordem} de ${r.paradas.length}${p.prev?` · previsto ${hBR(p.prev)}`:""}</div>
-    <div class="nm">${esc(nomeCli(p))}</div><div class="mut">${esc(p.nome)} · cód. ${esc(p.cod)}</div>
-    <div style="margin-top:6px">${esc(p.end)} — <b>${esc(p.cid)}</b></div>
-    <div class="row small mut" style="margin-top:6px">${p.nf?`<span class="pill">NF ${esc(p.nf)}</span>`:""}${p.vol?`<span class="pill">${esc(p.vol)} vol.</span>`:""}${p.valor?`<span class="pill">R$ ${esc(p.valor)}</span>`:""}${p.tm?`<span>Costuma levar ${p.tm} min neste cliente</span>`:""}</div></div>`;
+    <div class="nm">${esc(nomeCli(p))}</div>${p.nome&&p.nome!==nomeCli(p)?`<div class="mut small">${esc(p.nome)}</div>`:""}
+    ${p.st==="pend"?`<div style="margin-top:6px">${esc(p.end)}${p.end?" — ":""}<b>${esc(p.cid)}</b></div>
+    <div class="row small mut" style="margin-top:6px">${p.nf?`<span class="pill">NF ${esc(p.nf)}</span>`:""}${p.vol?`<span class="pill">${esc(p.vol)} vol.</span>`:""}${p.valor?`<span class="pill">R$ ${esc(p.valor)}</span>`:""}</div>`:""}</div>`;
   if(p.st==="pend" && f.modo!=="oc"){
     h+=`<div class="row"><a class="btn" style="flex:1" href="${navUrl(p)}" target="_blank" rel="noopener">Abrir no mapa</a><button style="flex:1" data-a="depois" data-k="${p.k}">Fazer depois</button></div>
       <button class="big pri" data-a="cheguei" data-k="${p.k}">CHEGUEI</button>
@@ -418,7 +418,7 @@ function cartaoParada(r,p){
         ${f.url?`<img class="photo-prev" src="${f.url}" alt="Foto do canhoto">`:""}
         <button class="${f.url?"":"pri"}" data-a="foto" data-k="${p.k}" style="min-height:56px">${f.url?"Tirar outra foto":"FOTOGRAFAR CANHOTO"}</button>
         <label class="f"><span class="lbl">Quem recebeu</span><input id="receb" value="${esc(f.receb||"")}" placeholder="Nome de quem assinou"></label>
-        <label class="row small"><input type="checkbox" id="temProb" ${f.prob?"checked":""} style="min-height:auto"> Entrega com problema (devolução parcial, avaria, falta…)</label>
+        <label class="small" style="display:flex;align-items:center;gap:10px;cursor:pointer"><input type="checkbox" id="temProb" ${f.prob?"checked":""} style="min-height:auto;width:22px;height:22px;flex:none;margin:0"> Teve problema? (devolução, avaria, falta)</label>
         ${f.prob?`<div class="grid" style="gap:8px"><select id="probTipo">${PROBLEMAS.map(x=>`<option ${f.probTipo===x?"selected":""}>${x}</option>`).join("")}</select><textarea id="probObs" placeholder="O que aconteceu? Itens e quantidades">${esc(f.probObs||"")}</textarea></div>`:""}
         <button class="big ok" data-a="concluir" data-k="${p.k}" ${f.dataUrl?"":"disabled"}>CONCLUIR ENTREGA</button>
         <button class="ghost small" data-a="naoEntregue" data-k="${p.k}">Não consegui entregar</button></div>`;
