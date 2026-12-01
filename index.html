@@ -287,7 +287,7 @@ function juntarServidor(lista, completa){
   const mapa = new Map(S.minhas.map(r=>[r.id,r]));
   if(completa){ const ids=new Set(lista.map(r=>r.id)); [...mapa.keys()].forEach(id=>{ if(!ids.has(id) && !pend.some(e=>e.rotaId===id)) mapa.delete(id); }); }
   lista.forEach(r=>{ r.evs=[]; pend.filter(e=>e.rotaId===r.id).forEach(e=>aplicarEvento(r,e)); mapa.set(r.id,r); });
-  S.minhas=[...mapa.values()].filter(r=>r.data===hoje() || pend.some(e=>e.rotaId===r.id));
+  S.minhas=[...mapa.values()].filter(r=>r.data===hoje() || r.data===amanhaStr() || pend.some(e=>e.rotaId===r.id));
   IDB.set("minhas",S.minhas); if(S.view==="motorista") render();
 }
 async function salvarLocal(){ await IDB.set("fila",S.fila); await IDB.set("minhas",S.minhas); }
@@ -383,6 +383,8 @@ function vMotorista(){
   if(S.abAberto) return h+vAbastecimento();
   h+=`<div class="row" style="margin-bottom:12px;justify-content:flex-end"><button class="mini" data-a="abrirAbast">⛽ Registrar abastecimento</button></div>`;
   const l=rotasHoje();
+  const am=S.minhas.filter(r=>r.data===amanhaStr());
+  if(!l.length&&am.length) return h+`<div class="card empty"><h3>Sua rota de amanhã (${dBR(amanhaStr())}) já está no celular</h3><p>${am.map(r=>`<b>${esc(r.nomeRota||r.placa)}</b> · ${r.paradas.length} entregas${r.saidaPrev?" · saída "+esc(r.saidaPrev):""}`).join("<br>")}</p><p class="small mut">Ela abre aqui a partir da meia-noite, mesmo sem sinal.</p></div>`+rodapeMot();
   if(!l.length) return h+`<div class="card empty"><h3>Nenhuma rota sua para hoje (${dBR(hoje())})</h3><p>Quando a logística salvar a rota, ela aparece aqui. Abra o app com Wi-Fi na garagem para baixar a rota do dia.</p><button data-a="recarregar">Procurar de novo</button></div>`+rodapeMot();
   const r=rotaSel();
   if(l.length>1||!r) h+=`<div class="card row" style="margin-bottom:14px"><label class="f grow"><span class="lbl">Rota de hoje</span>
@@ -575,6 +577,7 @@ function vRoteirizar(){
   return `${S.rasc.length?`<div class="card row" style="margin-bottom:14px"><span class="lbl">Rascunhos da divisão</span><div class="chips">${S.rasc.map((x,i)=>`<button data-a="rasc" data-i="${i}" class="${S.rascI===i?"on":""}">${esc(x.placa)} · ${x.paradas.length}</button>`).join("")}</div><span class="grow"></span><button class="pri mini" data-a="salvarTodas">Salvar as ${S.rasc.length} rotas</button><button class="mini ghost" data-a="descartarRasc">Descartar</button></div>`:""}
   <div class="grid g2" style="align-items:start">
    <div class="grid">
+    ${vGerarRota()}
     <div class="card grid">
       <div class="row" style="justify-content:space-between"><h2>${e.id?"Editando rota":"Nova rota"}</h2>${e.id||e.paradas.length?`<button class="mini" data-a="novaRota">+ Nova rota</button>`:""}</div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
@@ -626,6 +629,72 @@ function vRoteirizar(){
    </div>
   </div>`;
 }
+/* ================= GERAR ROTA (romaneios do ERP, servidor da empresa a cada 10 min) =================
+ * Por Romaneio: marca/digita os números → a rota vem com os clientes e pedidos do romaneio, na ordem da rota de Entrega do ERP.
+ * Por Rota: escolhe a rota (ex.: São Luiz Gonzaga) → puxa dos romaneios recentes só os clientes dessa rota.
+ * Caminhão, motorista, ajudante e saída vêm do próprio romaneio (placa + observação "CELSO E CLEITON 05:00"). */
+const amanhaStr = () => ymd(new Date(Date.now()+864e5));
+function proxDiaUtil(s){ const d=new Date(s+"T12:00:00"); d.setDate(d.getDate()+1); if(d.getDay()===0) d.setDate(d.getDate()+1); return ymd(d); }
+const semAcR = s => String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9 ]/g," ").replace(/\s+/g," ").trim();
+const nomeRotaCurto = n => String(n||"").replace(/^ENTREGA\s*-\s*/i,"").toLowerCase().replace(/(^|[\s(-])(\S)/g,(m,a,b)=>a+b.toUpperCase());
+function acharNome(tok,lista){ const t=semAcR(tok); if(!t) return ""; const L=(lista||[]).map(n=>[n,semAcR(n).split(" ")[0]]);
+  let c=L.filter(x=>x[1]===t.split(" ")[0]); if(c.length===1) return c[0][0];
+  c=L.filter(x=>x[1].slice(0,3)===t.slice(0,3)); return c.length===1?c[0][0]:""; }
+function lerObs(obs){ const o=String(obs||""), h=(o.match(/(\d{1,2})[:hH](\d{2})/)||[]);
+  const nomes=semAcR(o.split(/\r?\n/)[0]).split(/ E |\/|,/).map(x=>x.trim()).filter(Boolean);
+  return {mot:acharNome(nomes[0],S.cfg.motoristas), aux:nomes.slice(1).map(n=>acharNome(n,S.cfg.ajudantes)||"").filter(Boolean).join(" / "),
+    saida:h[1]?pad(h[1])+":"+h[2]:"", texto:o.replace(/\s+/g," ").trim()}; }
+async function carregarRomaneios(){ S.gr.carregando=true; try{ S.gr.D=await api("api_romaneios",S.token); }catch(e){ toast("Romaneios: "+e.message); S.gr.D={romaneios:[],rotas:[]}; } S.gr.carregando=false; render(); }
+function rotaDosClientes(cls){ let best=null,bn=0; (S.gr.D.rotas||[]).forEach(r=>{ const s=new Set(r.clientes); const n=cls.filter(c=>s.has(c)).length; if(n>bn){bn=n;best=r;} }); return best; }
+function vGerarRota(){
+  S.gr=S.gr||{modo:"rom",sel:[],rota:"",data:"",D:null};
+  if(!S.gr.D&&!S.gr.carregando) carregarRomaneios();
+  const D=S.gr.D, g=S.gr;
+  let corpo="";
+  if(!D) corpo=`<div class="small mut">Carregando romaneios do ERP…</div>`;
+  else {
+    const roms=[...(D.romaneios||[])].filter(r=>r.pedidos.length).sort((a,b)=>b.cod-a.cod);
+    const usados=new Set(S.rotasDia.flatMap(r=>(r.romaneios||[]).map(Number)));
+    let lista=roms, rotaSel=null;
+    if(g.modo==="rota"){ rotaSel=(D.rotas||[]).find(r=>String(r.cod)===String(g.rota));
+      lista=rotaSel?roms.map(r=>({...r,_n:new Set(r.pedidos.filter(p=>rotaSel.clientes.includes(p.cliente)).map(p=>p.cliente)).size})).filter(r=>r._n):[]; }
+    const linha=r=>{ const o=lerObs(r.obs), cl=new Set(r.pedidos.map(p=>p.cliente)).size, tot=r.pedidos.reduce((s,p)=>s+p.total,0), on=g.sel.includes(r.cod);
+      return `<label class="it" style="cursor:pointer;${on?"background:rgba(245,179,60,.08)":""}"><input type="checkbox" data-gr-rom="${r.cod}" ${on?"checked":""} style="width:22px;height:22px;min-height:auto;flex:none;margin:0">
+        <div class="grow"><div><b>${r.cod}</b> <span class="mut">· ${dBR(r.data)}${r.placa?" · "+esc(r.placa):""}</span>${usados.has(r.cod)?` <span class="pill ok">já em rota</span>`:""}</div>
+        <div class="small mut">${esc(nomeRotaCurto((rotaDosClientes([...new Set(r.pedidos.map(p=>p.cliente))])||{}).nome)||"sem rota do ERP")} · ${g.modo==="rota"?r._n+" de ":""}${cl} clientes · R$ ${fmtN(tot,0)}${o.texto?" · "+esc(o.texto):""}</div></div></label>`; };
+    corpo=`${g.modo==="rota"?`<label class="f"><span class="lbl">Rota de entrega</span><select id="grRota"><option value="">Escolha a rota…</option>${(D.rotas||[]).slice().sort((a,b)=>a.nome.localeCompare(b.nome)).map(r=>`<option value="${r.cod}" ${String(g.rota)===String(r.cod)?"selected":""}>${esc(nomeRotaCurto(r.nome))}</option>`).join("")}</select></label>`
+        :`<label class="f"><span class="lbl">Nº dos romaneios (ou marque na lista)</span><input id="grNums" inputmode="numeric" placeholder="Ex.: 351314, 351315" value="${esc(g.sel.join(", "))}"></label>`}
+      <div class="list" style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:0 10px">${lista.map(linha).join("")||`<div class="small mut" style="padding:10px 0">${g.modo==="rota"?(g.rota?"Nenhum romaneio recente com clientes desta rota.":"Escolha a rota para ver os romaneios."):"Nenhum romaneio nos últimos dias."}</div>`}</div>
+      <div class="row" style="align-items:flex-end"><label class="f"><span class="lbl">Data da entrega</span><input type="date" id="grData" value="${esc(g.data||amanhaStr())}"></label>
+        <button class="pri grow" data-a="gerarRota" ${g.sel.length?"":"disabled"} style="min-height:48px;font-weight:700">⚡ GERAR ROTA${g.sel.length>1?` (${g.sel.length} romaneios)`:""}</button></div>
+      <div class="small dim">Romaneios do ERP atualizados ${esc(dtBR(D.gerado))} (a cada 10 min) · <a href="#" data-a="grAtualizar">atualizar</a></div>`;
+  }
+  return `<div class="card grid" style="border:1px solid rgba(245,179,60,.45)"><div class="row" style="justify-content:space-between"><h2>⚡ Gerar Rota</h2>
+    <div class="chips"><button data-a="grModo" data-v="rom" class="${g.modo==="rom"?"on":""}">Por Romaneio</button><button data-a="grModo" data-v="rota" class="${g.modo==="rota"?"on":""}">Por Rota</button></div></div>${corpo}</div>`;
+}
+function gerarRotas(){
+  const g=S.gr, D=g.D, data=($("#grData")?.value)||g.data||amanhaStr(); g.data=data;
+  const roms=(D.romaneios||[]).filter(r=>g.sel.includes(r.cod)); if(!roms.length){ toast("Escolha pelo menos um romaneio."); return; }
+  const rotaSel=g.modo==="rota"?(D.rotas||[]).find(r=>String(r.cod)===String(g.rota)):null;
+  const grupos=new Map(); roms.forEach(r=>{ const k=r.placa||("R"+r.cod); if(!grupos.has(k)) grupos.set(k,[]); grupos.get(k).push(r); });
+  const rascs=[...grupos.values()].map(rs=>{
+    let peds=rs.flatMap(r=>r.pedidos); if(rotaSel){ const s=new Set(rotaSel.clientes); peds=peds.filter(p=>s.has(p.cliente)); }
+    const por=new Map(); peds.forEach(p=>{ if(!por.has(p.cliente)) por.set(p.cliente,[]); por.get(p.cliente).push(p); });
+    const rota=rotaSel||rotaDosClientes([...por.keys()]), ordem=new Map((rota?rota.clientes:[]).map((c,i)=>[c,i]));
+    let ps=[...por.entries()].map(([c,l])=>{ const cli=S.cliMap.get(Number(c)); const p=cli?paradaDeCliente(cli):{k:uid(),cod:c,nome:"Cliente "+c,fant:"",cid:"",end:"",nf:"",vol:"",valor:"",st:"pend",gps:"n"};
+      p.valor=fmtN(l.reduce((s,x)=>s+x.total,0),2); p.peso=Math.round(l.reduce((s,x)=>s+x.peso,0)*10)/10; p.pedidos=l.map(x=>String(x.pedido)); return p; });
+    const dentro=ps.filter(p=>ordem.has(p.cod)).sort((a,b)=>ordem.get(a.cod)-ordem.get(b.cod)), fora=ps.filter(p=>!ordem.has(p.cod)), seq=[...dentro];
+    fora.forEach(p=>{ if(!temLocal(p)){ seq.push(p); return; } const P=[GARAGEM,...seq.map(pt),GARAGEM]; let bk=seq.length,bc=1e9;
+      for(let i=0;i<=seq.length;i++){ const c=kmRod(P[i],p)+kmRod(p,P[i+1])-kmRod(P[i],P[i+1]); if(c<bc){bc=c;bk=i;} } seq.splice(bk,0,p); });
+    const o=lerObs(rs[0].obs), placa=(S.cfg.placas||[]).includes(rs[0].placa)?rs[0].placa:"";
+    return {id:null,data,placa,mot:o.mot,aux:o.aux,saidaPrev:o.saida||"07:00",nomeRota:rota?nomeRotaCurto(rota.nome):(()=>{ const c={}; seq.forEach(p=>{ if(p.cid) c[p.cid]=(c[p.cid]||0)+1; }); const m=Object.entries(c).sort((x,y)=>y[1]-x[1])[0]; return m?nomeRotaCurto(m[0]):""; })(),romaneios:rs.map(r=>r.cod),paradas:seq};
+  });
+  S.rasc=rascs.length>1?rascs:[]; S.rascI=0; S.ed=rascs[0]; S.ganho=null; S.confExc=false; g.sel=[];
+  if(S.diaAtivo!==data) carregarDia(data); render(); window.scrollTo(0,0);
+  const falta=rascs.filter(r=>!r.placa||!r.mot).length;
+  toast(rascs.length>1?`${rascs.length} rotas geradas. Confira cada uma e clique em "Salvar as ${rascs.length} rotas".`:`Rota gerada com ${rascs[0].paradas.length} clientes. Confira e clique em Salvar rota.`+(falta?" Falta escolher caminhão ou motorista.":""));
+}
+function lerGr(){ const g=S.gr; if(!g) return; const d=$("#grData"); if(d&&d.value) g.data=d.value; }
 function vFaturamento(){
   const dias=S.fat?Object.keys(S.fat.dias||{}).sort().reverse():[]; if(!dias.length) return "";
   const d=S.fatDia&&dias.includes(S.fatDia)?S.fatDia:dias[0]; S.fatDia=d;
@@ -980,6 +1049,9 @@ async function acaoRoteirizar(a,el){
   if(a==="colar"){ const linhas=($("#cola").value||"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean); let ok=0,fal=[];
     linhas.forEach(l=>{ const [cod,nf,vol,valor]=l.split(/[;\t]/).map(x=>(x||"").trim()); const c=S.cliMap.get(Number(cod)); if(!c){fal.push(cod);return;} const p=paradaDeCliente(c); p.nf=nf||""; p.vol=vol||""; p.valor=valor||""; e.paradas.push(p); ok++; });
     S.ganho=null; render(); toast(`${ok} cliente(s) adicionados${fal.length?` · não encontrados: ${fal.slice(0,5).join(", ")}`:""}`); return; }
+  if(a==="grModo"){ lerGr(); S.gr.modo=el.dataset.v; S.gr.sel=[]; render(); return; }
+  if(a==="grAtualizar"){ carregarRomaneios(); toast("Buscando romaneios…"); return; }
+  if(a==="gerarRota"){ lerGr(); gerarRotas(); return; }
   if(a==="mapa"){ abrirMapa(e.id||"__ed"); return; }
   if(a==="mapaTodas"){ abrirMapa("todas"); return; }
   if(a==="otimizar"){ const antes=custoRota(e.paradas); e.paradas=otimizar(e.paradas); S.ganho={antes,depois:custoRota(e.paradas)}; render(); return; }
@@ -1452,6 +1524,17 @@ document.addEventListener("change",ev=>{
   if(t.id==="edData"){ lerEd(); if(S.ed.id){ novaRota(t.value); } else S.ed.data=t.value; render(); }
   if(["edPlaca","edMot","edSaida","edAux"].includes(t.id)){ lerEd(); render(); }
   if(t.dataset.pr!==undefined){ mudouPremio(t); }
+  if(t.dataset.grRom!==undefined&&S.gr){ const c=Number(t.dataset.grRom), g=S.gr; lerGr();
+    g.sel=t.checked?[...new Set([...g.sel,c])]:g.sel.filter(x=>x!==c);
+    if(!g.dataManual&&g.sel.length){ const ds=(g.D.romaneios||[]).filter(r=>g.sel.includes(r.cod)).map(r=>r.data).sort(); g.data=proxDiaUtil(ds[ds.length-1]); } render(); }
+  if(t.id==="grNums"&&S.gr){ const g=S.gr, ex=new Set((g.D?.romaneios||[]).map(r=>r.cod)); const ns=(t.value.match(/\d{5,7}/g)||[]).map(Number);
+    const nao=ns.filter(n=>!ex.has(n)); g.sel=[...new Set(ns.filter(n=>ex.has(n)))];
+    if(nao.length) toast("Não encontrei: "+nao.join(", ")+" (só aparecem romaneios dos últimos dias; clique em atualizar).");
+    if(!g.dataManual&&g.sel.length){ const ds=g.D.romaneios.filter(r=>g.sel.includes(r.cod)).map(r=>r.data).sort(); g.data=proxDiaUtil(ds[ds.length-1]); } render(); }
+  if(t.id==="grRota"&&S.gr){ const g=S.gr; g.rota=t.value; const rt=(g.D.rotas||[]).find(r=>String(r.cod)===t.value);
+    const rs=rt?(g.D.romaneios||[]).filter(r=>r.pedidos.some(p=>rt.clientes.includes(p.cliente))):[]; const ult=rs.map(r=>r.data).sort().pop();
+    g.sel=rs.filter(r=>r.data===ult).map(r=>r.cod); if(!g.dataManual&&ult) g.data=proxDiaUtil(ult); render(); }
+  if(t.id==="grData"&&S.gr){ S.gr.data=t.value; S.gr.dataManual=true; }
   if(t.id==="sepArq"&&t.files&&t.files.length){ lerPdfsSep([...t.files]); }
   if(t.dataset.sepEsc!==undefined&&S.sep){ if(t.value) S.sep.escolha[t.dataset.sepEsc]=t.value; else delete S.sep.escolha[t.dataset.sepEsc]; agruparSep(); render(); }
   if(t.id==="fatDia"){ S.fatDia=t.value; S.fatAberto=true; render(); }
