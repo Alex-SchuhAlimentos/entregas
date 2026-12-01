@@ -672,9 +672,10 @@ function vGerarRota(){
   return `<div class="card grid" style="border:1px solid rgba(245,179,60,.45)"><div class="row" style="justify-content:space-between"><h2>⚡ Gerar Rota</h2>
     <div class="chips"><button data-a="grModo" data-v="rom" class="${g.modo==="rom"?"on":""}">Por Romaneio</button><button data-a="grModo" data-v="rota" class="${g.modo==="rota"?"on":""}">Por Rota</button></div></div>${corpo}</div>`;
 }
-function gerarRotas(){
+async function gerarRotas(){
   const g=S.gr, D=g.D, data=($("#grData")?.value)||g.data||amanhaStr(); g.data=data;
   const roms=(D.romaneios||[]).filter(r=>g.sel.includes(r.cod)); if(!roms.length){ toast("Escolha pelo menos um romaneio."); return; }
+  if(S.diaAtivo!==data) await carregarDia(data);   // rotas já salvas nessa data (para não duplicar)
   const rotaSel=g.modo==="rota"?(D.rotas||[]).find(r=>String(r.cod)===String(g.rota)):null;
   const grupos=new Map(); roms.forEach(r=>{ const k=r.placa||("R"+r.cod); if(!grupos.has(k)) grupos.set(k,[]); grupos.get(k).push(r); });
   const rascs=[...grupos.values()].map(rs=>{
@@ -689,8 +690,11 @@ function gerarRotas(){
     const o=lerObs(rs[0].obs), placa=(S.cfg.placas||[]).includes(rs[0].placa)?rs[0].placa:"";
     return {id:null,data,placa,mot:o.mot,aux:o.aux,saidaPrev:o.saida||"07:00",nomeRota:rota?nomeRotaCurto(rota.nome):(()=>{ const c={}; seq.forEach(p=>{ if(p.cid) c[p.cid]=(c[p.cid]||0)+1; }); const m=Object.entries(c).sort((x,y)=>y[1]-x[1])[0]; return m?nomeRotaCurto(m[0]):""; })(),romaneios:rs.map(r=>r.cod),paradas:seq};
   });
+  // já existe rota salva nessa data do mesmo caminhão ou com o mesmo romaneio? então atualiza a existente (não duplica)
+  let atual=0; rascs.forEach(r=>{ const ex=S.rotasDia.find(x=>x.data===data&&((r.placa&&x.placa===r.placa)||(x.romaneios||[]).some(c=>r.romaneios.includes(Number(c)))));
+    if(ex){ r.id=ex.id; atual++; } });
   S.rasc=rascs.length>1?rascs:[]; S.rascI=0; S.ed=rascs[0]; S.ganho=null; S.confExc=false; g.sel=[];
-  if(S.diaAtivo!==data) carregarDia(data); render(); window.scrollTo(0,0);
+  render(); window.scrollTo(0,0); if(atual) setTimeout(()=>toast(`${atual} rota(s) já existiam nesta data: ao salvar, elas são ATUALIZADAS (não duplica).`),3400);
   const falta=rascs.filter(r=>!r.placa||!r.mot).length;
   toast(rascs.length>1?`${rascs.length} rotas geradas. Confira cada uma e clique em "Salvar as ${rascs.length} rotas".`:`Rota gerada com ${rascs[0].paradas.length} clientes. Confira e clique em Salvar rota.`+(falta?" Falta escolher caminhão ou motorista.":""));
 }
@@ -1051,7 +1055,7 @@ async function acaoRoteirizar(a,el){
     S.ganho=null; render(); toast(`${ok} cliente(s) adicionados${fal.length?` · não encontrados: ${fal.slice(0,5).join(", ")}`:""}`); return; }
   if(a==="grModo"){ lerGr(); S.gr.modo=el.dataset.v; S.gr.sel=[]; render(); return; }
   if(a==="grAtualizar"){ carregarRomaneios(); toast("Buscando romaneios…"); return; }
-  if(a==="gerarRota"){ lerGr(); gerarRotas(); return; }
+  if(a==="gerarRota"){ lerGr(); await gerarRotas(); return; }
   if(a==="mapa"){ abrirMapa(e.id||"__ed"); return; }
   if(a==="mapaTodas"){ abrirMapa("todas"); return; }
   if(a==="otimizar"){ const antes=custoRota(e.paradas); e.paradas=otimizar(e.paradas); S.ganho={antes,depois:custoRota(e.paradas)}; render(); return; }
