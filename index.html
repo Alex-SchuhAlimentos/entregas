@@ -220,7 +220,7 @@ async function boot(){
   api("api_me",S.token).then(me=>{ S.me=me; IDB.set("me",me); montarAbas(); render(); }).catch(()=>{});
 }
 function entrouOk(){
-  $("#who").textContent = S.me ? `${S.me.nome} · ${S.me.perfil==="GESTOR"?"Gestão":"Motorista"}` : "";
+  $("#who").textContent = S.me ? `${S.me.nome} · ${({GESTOR:"Gestão",AJUDANTE:"Ajudante"})[S.me.perfil]||"Motorista"}` : "";
   S.view = S.view && S.view!=="login" ? S.view : "motorista";
   montarAbas(); render();
   iniciarGps(); atualizarMinhas(); sincronizar();
@@ -381,7 +381,7 @@ async function acaoAbast(a){
 function vMotorista(){
   let h=htmlSync();
   if(S.abAberto) return h+vAbastecimento();
-  h+=`<div class="row" style="margin-bottom:12px;justify-content:flex-end"><button class="mini" data-a="abrirAbast">⛽ Registrar abastecimento</button></div>`;
+  if(!(S.me&&S.me.perfil==="AJUDANTE")) h+=`<div class="row" style="margin-bottom:12px;justify-content:flex-end"><button class="mini" data-a="abrirAbast">⛽ Registrar abastecimento</button></div>`;
   const l=rotasHoje();
   if(!l.length) return h+`<div class="card empty"><h3>Nenhuma rota sua para hoje (${dBR(hoje())})</h3><p>Quando a logística salvar a rota, ela aparece aqui. Abra o app com Wi-Fi na garagem para baixar a rota do dia.</p><button data-a="recarregar">Procurar de novo</button></div>`;
   const r=rotaSel();
@@ -1220,7 +1220,7 @@ function vUsuarios(){
   const l=S.usuarios||[];
   return `<div class="grid g2" style="align-items:start">
    <div class="card"><h2 style="margin-bottom:8px">Acessos</h2>${!S.usrOk?`<div class="empty">Carregando…</div>`:`<div class="tbl"><table><thead><tr><th>Usuário</th><th>Nome</th><th>Perfil</th><th>Situação</th><th>Último acesso</th><th></th></tr></thead><tbody>
-    ${l.map(u=>`<tr><td><b>${esc(u.login)}</b></td><td>${esc(u.nome)}</td><td>${u.perfil==="GESTOR"?"Gestão":"Motorista"}</td>
+    ${l.map(u=>`<tr><td><b>${esc(u.login)}</b></td><td>${esc(u.nome)}</td><td>${({GESTOR:"Gestão",AJUDANTE:"Ajudante"})[u.perfil]||"Motorista"}</td>
       <td>${u.ativo?(u.temPin?`<span class="pill ok">ativo</span>`:`<span class="pill acc">aguarda 1º acesso</span>`):`<span class="pill bad">bloqueado ${u.bloqueadoEm?dBR(u.bloqueadoEm.slice(0,10)):""}</span>`}</td>
       <td class="small mut">${u.ultimoAcesso?dtBR(u.ultimoAcesso):"—"}${u.sessoes?` · ${u.sessoes} aparelho(s)`:""}</td>
       <td style="white-space:nowrap">${u.login===S.me.login?"":`${u.ativo?`<button class="mini bad" data-a="bloq" data-l="${esc(u.login)}">${S.confBloq===u.login?"Confirmar bloqueio":"Bloquear"}</button>`:`<button class="mini" data-a="desbloq" data-l="${esc(u.login)}">Desbloquear</button>`}
@@ -1230,7 +1230,7 @@ function vUsuarios(){
     <div class="card grid"><h3>${S.usrEd?"Editar acesso":"Novo acesso"}</h3>
       <label class="f"><span class="lbl">Usuário (para entrar no app)</span><input id="uLogin" value="${esc(S.usrEd?.login||"")}" ${S.usrEd?"disabled":""} placeholder="ex.: joao.silva" autocapitalize="none"></label>
       <label class="f"><span class="lbl">Nome (aparece nas rotas e no painel)</span><input id="uNome" value="${esc(S.usrEd?.nome||"")}" placeholder="ex.: João Silva"></label>
-      <label class="f"><span class="lbl">Perfil</span><select id="uPerfil"><option value="MOTORISTA" ${S.usrEd?.perfil!=="GESTOR"?"selected":""}>Motorista (só as próprias entregas)</option><option value="GESTOR" ${S.usrEd?.perfil==="GESTOR"?"selected":""}>Gestão (rotas, painel, canhotos, usuários)</option></select></label>
+      <label class="f"><span class="lbl">Perfil</span><select id="uPerfil"><option value="MOTORISTA" ${!S.usrEd||S.usrEd.perfil==="MOTORISTA"?"selected":""}>Motorista (só as próprias entregas)</option><option value="AJUDANTE" ${S.usrEd?.perfil==="AJUDANTE"?"selected":""}>Ajudante (entregas da rota em que está escalado)</option><option value="GESTOR" ${S.usrEd?.perfil==="GESTOR"?"selected":""}>Gestão (rotas, painel, canhotos, usuários)</option></select></label>
       <div class="row"><button class="pri grow" data-a="salvarUsr">${S.usrEd?"Salvar":"Criar acesso"}</button>${S.usrEd?`<button class="ghost" data-a="cancelUsr">Cancelar</button>`:""}</div></div>
     <div class="note"><b style="color:var(--fg)">Como funciona</b><br>1. Crie o acesso e passe ao motorista o <b>usuário</b> e o link do app.<br>2. No primeiro acesso ele cria o próprio PIN (4 a 8 números). Ninguém mais conhece o PIN.<br>3. Se ele sair da empresa, toque em <b>Bloquear</b>: o acesso cai em até 1 minuto em todos os aparelhos. O histórico e os canhotos dele continuam guardados.<br>4. Esqueceu o PIN? <b>Novo PIN</b> libera criar outro no próximo acesso.</div>
    </div></div>`;
@@ -1461,7 +1461,7 @@ document.addEventListener("change",ev=>{
 });
 setInterval(()=>{ if(!S.token) return; if(S.view==="motorista"&&!document.hidden) atualizarMinhas(); },90000);
 // posição do caminhão para o mapa da gestão: a cada 2 min, só do motorista da rota em andamento (com o app aberto)
-setInterval(()=>{ if(!S.token||!S.me) return; const g=posAtual(); const r=rotasHoje().find(x=>x.ini&&!x.fim&&x.mot===S.me.nome); if(!r||!g) return;
+setInterval(()=>{ if(!S.token||!S.me) return; const g=posAtual(); const r=rotasHoje().find(x=>x.ini&&!x.fim&&(x.mot===S.me.nome||String(x.aux||"").split(/\s*[\/,;+]\s*|\s+e\s+/).includes(S.me.nome))); if(!r||!g) return;
   S.fila=S.fila.filter(e=>!(e.tipo==="pos"&&e.rotaId===r.id)); const ev={id:uid(),tipo:"pos",rotaId:r.id,ts:new Date().toISOString(),gps:g};
   aplicarEvento(r,ev); S.fila.push(ev); salvarLocal(); sincronizar(); },120000);
 boot().then(()=>{ window.__ok=true; }).catch(e=>{ $("#app").innerHTML=`<div class="card"><b>Erro ao abrir o app:</b> ${esc(e&&e.message||e)}</div>`; });
