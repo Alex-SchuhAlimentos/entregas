@@ -212,6 +212,38 @@ const IDB = { db:null,
   del(k){ return new Promise(res=>{ try{ const tx=IDB.db.transaction("kv","readwrite"); tx.objectStore("kv").delete(k); tx.oncomplete=()=>res(true); tx.onerror=()=>res(false);}catch(e){ res(false);} }); }
 };
 
+/* ================= atualização automática (02/12/2026) =================
+ * A cada 10 min (e quando o app volta para a frente) lê o sw.js do site: se a versão (V) mudou, há tela nova.
+ * Motorista/ajudante: recarrega sozinho quando ninguém está preenchendo nada (registros já ficam guardados no celular).
+ * Gestão ou com algo em preenchimento: mostra a faixa "Nova versão do app" com o botão Atualizar. */
+const APP_V = "entregas-v19"; // manter igual ao V do sw.js
+function preenchendo(){
+  if(camStream||S.abAberto||S.sync.rodando) return true;
+  const a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value) return true;
+  return Object.keys(S.form||{}).some(k=>{ const f=S.form[k]; return f&&(f.modo||f.dataUrl||f.url||f.receb||f.probObs||f.ocObs||f.parc!==undefined); });
+}
+async function verVersao(){
+  if(!navigator.onLine) return;
+  try{
+    const t=await (await fetch("sw.js?v="+Date.now(),{cache:"no-store"})).text();
+    const m=t.match(/const V = "([^"]+)"/), num=s=>Number(String(s).replace(/\D/g,""))||0;
+    if(!m||num(m[1])<=num(APP_V)) return; // só versão MAIOR (durante a publicação o sw.js antigo ainda pode estar no ar)
+    try{ const reg=await navigator.serviceWorker.getRegistration(); if(reg) reg.update(); }catch(e){}
+    let tent={}; try{ tent=JSON.parse(sessionStorage.getItem("appV")||"{}"); }catch(e){}
+    const recente=tent.v===m[1]&&Date.now()-tent.t<30*60000; // já recarregou há pouco e o sinal fraco trouxe a cópia velha: não fica em laço
+    const operacional=!S.me||S.me.perfil!=="GESTOR";
+    if(operacional&&!recente&&!preenchendo()){
+      try{ sessionStorage.setItem("appV",JSON.stringify({v:m[1],t:Date.now()})); }catch(e){}
+      await salvarLocal(); location.reload(); return;
+    }
+    if(!$("#novaV")){ const d=document.createElement("div"); d.id="novaV";
+      d.style.cssText="position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:9999;background:#f5b33c;color:#1a1204;padding:10px 14px;border-radius:12px;font-weight:700;display:flex;gap:10px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.4);max-width:92vw";
+      d.innerHTML=`<span>Nova versão do app</span><button style="min-height:34px;padding:0 12px;background:#1a1204;color:#f5b33c;border:0;border-radius:8px;font-weight:700">Atualizar</button>`;
+      d.querySelector("button").onclick=async()=>{ if(preenchendo()&&!confirm("Há algo sendo preenchido nesta tela (foto ou formulário). Atualizar mesmo assim?")) return; await salvarLocal(); location.reload(); };
+      document.body.appendChild(d); }
+  }catch(e){}
+}
+
 /* ================= login ================= */
 async function boot(){
   if("serviceWorker" in navigator){ try{ navigator.serviceWorker.register("sw.js"); }catch(e){} }
@@ -223,6 +255,8 @@ async function boot(){
   window.addEventListener("offline",()=>{S.online=false; render();});
   document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ sincronizar(); if(S.view==="motorista") atualizarMinhas(); } });
   setInterval(()=>{ sincronizar(); },25000);
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) verVersao(); });
+  setTimeout(verVersao,15000); setInterval(verVersao,10*60000);
   if(!S.token){ S.view="login"; render(); return; }
   entrouOk();
   api("api_me",S.token).then(me=>{ S.me=me; IDB.set("me",me); montarAbas(); render(); }).catch(()=>{});
@@ -448,7 +482,7 @@ function formVolta(p,f){ // 2 toques: descarregou algo? + onde encaixar a volta
     <div class="row">${b(true,"Sim, parte")}${b(false,"Não")}</div>
     <label class="f"><span class="lbl">Motivo</span><select id="voltaMot">${MOTIVOS_VOLTA.map(x=>`<option ${f.voltaMot===x?"selected":""}>${x}</option>`).join("")}</select></label>
     <label class="f"><span class="lbl">Quando voltar</span><select id="voltaOnde"><option value="prox" ${f.voltaOnde!=="fim"?"selected":""}>Depois das próximas 2 entregas</option><option value="fim" ${f.voltaOnde==="fim"?"selected":""}>No fim da rota</option></select></label>
-    <div class="row"><button class="ghost" style="flex:1" data-a="cancelaVolta" data-k="${p.k}">Voltar</button><button class="pri" style="flex:2" data-a="confVolta" data-k="${p.k}" ${f.parc===undefined?"disabled":""}>Liberar e seguir</button></div>
+    <div class="row"><button class="ghost" style="flex:1" data-a="cancelaVolta" data-k="${p.k}">Cancelar</button><button class="pri" style="flex:2" data-a="confVolta" data-k="${p.k}" ${f.parc===undefined?"disabled":""}>Liberar e seguir</button></div>
     <div class="small dim">O app guarda esta visita e lembra você de voltar. Na volta, toque em CHEGUEI e conclua com o canhoto.</div></div>`;
 }
 function formOcorrencia(p,f){
