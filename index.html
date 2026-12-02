@@ -85,7 +85,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .sres{border:1px solid var(--line);border-radius:10px;max-height:300px;overflow:auto;margin-top:6px}
 .sres button{width:100%;justify-content:flex-start;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;text-align:left;min-height:44px;font-weight:500}
 .gps{font-size:11px;font-weight:700}
-.gps.r{color:var(--ok)} .gps.a{color:var(--info)} .gps.c{color:var(--acc)} .gps.n{color:var(--bad)}
+.gps.r{color:var(--ok)} .gps.a{color:var(--info)} .gps.g{color:var(--info)} .gps.c{color:var(--acc)} .gps.n{color:var(--bad)}
+.alertas{border:1px solid rgba(242,109,109,.45);background:rgba(242,109,109,.08);border-radius:12px;padding:10px 12px;margin-bottom:12px}
+.alertas .al{display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:3px 0}.alertas .al b{white-space:nowrap}
 .mini{min-height:32px;padding:4px 9px;font-size:12px}
 .map{width:100%;height:auto;display:block;background:var(--bg);border-radius:10px;border:1px solid var(--line)}
 .chart{width:100%;height:auto;display:block}
@@ -165,6 +167,7 @@ const esc = v => String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">
 const pad = n => String(n).padStart(2,"0");
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const hoje = () => ymd(new Date());
+const saidaPrevISO = r => { const [h,m]=String(r.saidaPrev).split(":"); return new Date(`${r.data}T${String(h).padStart(2,"0")}:${m}:00-03:00`).toISOString(); };
 const dBR = s => s ? s.slice(8,10)+"/"+s.slice(5,7)+"/"+s.slice(0,4) : "";
 const hBR = iso => { if(!iso) return "—"; const d=new Date(iso); return pad(d.getHours())+":"+pad(d.getMinutes()); };
 const dtBR = iso => { if(!iso) return "—"; const d=new Date(iso); return pad(d.getDate())+"/"+pad(d.getMonth()+1)+" "+hBR(iso); };
@@ -181,7 +184,7 @@ function hav(a,b){ const R=6371, toR=x=>x*Math.PI/180; const dLa=toR(b.la-a.la),
   const h=Math.sin(dLa/2)**2+Math.cos(toR(a.la))*Math.cos(toR(b.la))*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(h)); }
 const kmRod = (a,b) => hav(a,b)*FATOR_ESTRADA;
 const temLocal = p => p.la!=null && p.gps!=="n";
-function navUrl(p){ return (p.gps==="r"||p.gps==="a") ? `${HG}www.google.com/maps/dir/?api=1&destination=${p.la},${p.lo}&travelmode=driving`
+function navUrl(p){ return (p.gps==="r"||p.gps==="a"||p.gps==="g") ? `${HG}www.google.com/maps/dir/?api=1&destination=${p.la},${p.lo}&travelmode=driving`
   : `${HG}www.google.com/maps/dir/?api=1&destination=${encodeURIComponent((p.end||"")+", "+(p.cid||"")+" - RS")}&travelmode=driving`; }
 
 /* ================= servidor e memória do celular ================= */
@@ -514,7 +517,12 @@ async function carregarBaseGestor(){
     S.cli=cli.clientes; S.cidades=cli.cidades||{}; S.rotasFix=cli.rotas||[]; S.gerado=cli.gerado||""; S.cliMap=new Map(S.cli.map(c=>[c.c,c])); S.cfg=cfg; S.fat=fat; render();
   }catch(e){ toast("Não carreguei a base de clientes: "+e.message); }
 }
-async function carregarDia(data){ S.diaAtivo=data; try{ S.rotasDia=await api("api_rotasDia",S.token,data); render(); }catch(e){ toast(e.message); } }
+async function carregarDia(data){ S.diaAtivo=data; try{ S.rotasDia=await api("api_rotasDia",S.token,data); render(); }catch(e){ toast(e.message); } carregarAlertas(); }
+// 02/12/2026: alertas ao vivo do rastreador (velocidade, motor ligado parado, rota que não saiu, caminhão sem app, parado longe dos clientes)
+async function carregarAlertas(){ try{ const r=await api("api_alertas",S.token); S.alertas=r.alertas||[]; S.alertaLim=r.lim; if(S.view==="roteirizar") render(); }catch(e){} }
+const AL_NOME={vel:"Velocidade",motor:"Motor ligado",nao_saiu:"Não saiu",sem_app:"Sem app",parado:"Parado"};
+function alertasHtml(){ const l=S.alertas||[]; if(!l.length) return "";
+  return `<div class="alertas"><b style="color:#f26d6d">⚠ Alertas agora (${l.length})</b>${l.map(a=>`<div class="al"><b>${esc(a.placa)}</b><span class="pill bad">${esc(AL_NOME[a.t]||a.t)}</span><span>${a.mot?esc(a.mot)+" · ":""}${esc(a.m)}</span></div>`).join("")}</div>`; }
 async function carregarPeriodo(){
   const fim=hoje(), d=new Date(); d.setDate(d.getDate()-S.periodo+1); const ini=ymd(d); S.perAtivo=S.periodo; S.carregando.p=true;
   try{ const [r,ra]=await Promise.all([api("api_rotasPeriodo",S.token,ini,fim),api("api_rastreador",S.token,ini,fim)]); S.rotasP=r; S.rast=ra; }catch(e){ toast(e.message); }
@@ -525,7 +533,7 @@ async function carregarUsuarios(){ try{ S.usuarios=await api("api_usuarios",S.to
 /* ================= roteirização ================= */
 function paradaDeCliente(c){
   const p={k:uid(),cod:c.c,nome:c.n,fant:c.f,cid:c.ci,end:c.e,nf:"",vol:"",valor:"",st:"pend"};
-  if(c.la!=null){ p.la=c.la; p.lo=c.lo; p.gps=c.app?"a":"r"; p.tm=c.t||null; }
+  if(c.la!=null){ p.la=c.la; p.lo=c.lo; p.gps=c.app?"a":c.geo?"g":"r"; p.tm=c.t||null; }
   else if(S.cidades[c.ci]){ p.la=S.cidades[c.ci][0]; p.lo=S.cidades[c.ci][1]; p.gps="c"; }
   else p.gps="n";
   return p;
@@ -600,7 +608,7 @@ function vRoteirizar(){
       ${S.ganho?`<div class="note" style="margin-bottom:8px">Roteiro otimizado: <b>${fmtN(S.ganho.antes)} km → ${fmtN(S.ganho.depois)} km</b> (${fmtN(S.ganho.antes-S.ganho.depois)} km a menos, cerca de ${fmtMin((S.ganho.antes-S.ganho.depois)/VEL_KMH*60)} de estrada).</div>`:""}
       ${e.paradas.length?`<div class="tbl"><table><thead><tr><th>#</th><th>Cliente</th><th>Local</th><th class="n hide-m">Prev.</th><th>NF</th><th></th></tr></thead><tbody>
       ${e.paradas.map((p,i)=>`<tr><td class="num">${i+1}</td><td style="min-width:150px"><b>${esc(nomeCli(p))}</b><div class="small mut">${esc(p.cid)} · cód. ${esc(p.cod)}${p.tm?` · ~${p.tm} min`:""}${p.vol?` · ${esc(p.vol)} vol.`:""}${p.st!=="pend"?` · <span class="pill ${p.st==="ok"?"ok":p.st==="oc"?"bad":"acc"}">${p.st==="ok"?"entregue":p.st==="oc"?"ocorrência":"no cliente"}</span>`:""}</div></td>
-        <td><span class="gps ${p.gps}" title="${p.gps==="r"?"Local real pelo rastreador":p.gps==="a"?"Local aprendido pelo GPS do app":p.gps==="c"?"Aproximado pelo centro da cidade":"Sem localização"}">${{r:"Rastreador",a:"App",c:"Cidade",n:"Sem"}[p.gps]}</span></td>
+        <td><span class="gps ${p.gps}" title="${p.gps==="r"?"Local real pelo rastreador":p.gps==="a"?"Local aprendido pelo GPS do app":p.gps==="g"?"Local pelo endereço do cadastro (Google)":p.gps==="c"?"Aproximado pelo centro da cidade":"Sem localização"}">${{r:"Rastreador",a:"App",g:"Endereço",c:"Cidade",n:"Sem"}[p.gps]}</span></td>
         <td class="n hide-m">${hBR(p.prev)}</td>
         <td><input data-nf="${p.k}" value="${esc(p.nf)}" style="width:92px;min-height:32px;padding:4px 6px" inputmode="numeric" aria-label="NF"></td>
         <td style="white-space:nowrap"><button class="mini ghost" data-a="sobe" data-k="${p.k}" aria-label="Subir">▲</button><button class="mini ghost" data-a="desce" data-k="${p.k}" aria-label="Descer">▼</button>${p.st==="pend"?`<button class="mini ghost" data-a="tira" data-k="${p.k}" aria-label="Remover" style="color:var(--bad)">✕</button>`:""}</td></tr>`).join("")}
@@ -619,7 +627,7 @@ function vRoteirizar(){
       <div class="row">${e.id?`<button class="bad" data-a="excluir">${S.confExc?"Confirmar exclusão":"Excluir rota"}</button>`:""}<button class="pri grow" data-a="salvar" ${e.paradas.length&&e.placa&&!S.salvando?"":"disabled"}>${S.salvando?"Salvando…":e.id?"Salvar alterações":"Salvar rota"}</button></div>
       ${!e.placa&&e.paradas.length?`<div class="small mut">Escolha o caminhão para salvar.</div>`:""}
     </div>
-    <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h3>Rotas de ${dBR(e.data)}</h3>${S.rotasDia.length?`<button class="mini pri" data-a="mapaTodas">Mapa de todas</button>`:""}</div>
+    <div class="card">${e.data===hoje()?alertasHtml():""}<div class="row" style="justify-content:space-between;margin-bottom:6px"><h3>Rotas de ${dBR(e.data)}</h3>${S.rotasDia.length?`<button class="mini pri" data-a="mapaTodas">Mapa de todas</button>`:""}</div>
       ${S.rotasDia.length?`<div class="list">${S.rotasDia.map(r=>{const f=r.paradas.filter(p=>p.st==="ok"||p.st==="oc").length; return `<div class="it"><span class="pill ${r.st==="fim"?"ok":r.st==="and"?"acc":""}">${r.st==="fim"?"finalizada":r.st==="and"?"em rota":"planejada"}</span><div class="grow"><b>${esc(r.placa)}</b> · ${esc(r.mot||"—")}${r.nomeRota?` <span class="mut">· ${esc(r.nomeRota)}</span>`:""}${r.por==="simulacao"?` <span class="pill bad">simulada</span>`:""}<div class="small mut">${f}/${r.paradas.length} entregas · ${fmtN(r.kmPlan)} km</div></div><button class="mini" data-a="abrir" data-id="${esc(r.id)}">Abrir</button></div>`;}).join("")}</div>`:`<div class="small mut">Nenhuma rota salva nesta data.</div>`}
     </div>
     <details class="card"><summary style="cursor:pointer"><b>Caminhões</b> <span class="small mut">(${S.cfg.placas.length})</span></summary>
@@ -814,7 +822,7 @@ async function abrirMapa(sel){
     else if(a==="rota"){ MAPA.sel=b.dataset.id; MAPA.fit=true; desenharMapa(); } });
   setTimeout(()=>{ MAPA.m.invalidateSize(); desenharMapa(); },30);
   MAPA.int=setInterval(async()=>{ if(!document.getElementById("mapaLb")){ clearInterval(MAPA.int); return; } if(MAPA.T!=null||document.hidden) return;
-    try{ S.rotasDia=await api("api_rotasDia",S.token,MAPA.data); desenharMapa(); }catch(e){} },60000);
+    try{ S.rotasDia=await api("api_rotasDia",S.token,MAPA.data); desenharMapa(); }catch(e){} carregarAlertas(); },60000);
 }
 function iconeCam(cor,placa){ return window.L.divIcon({className:"",iconSize:null,iconAnchor:[-8,34],
   html:`<div class="mk-cam" style="--c:${cor}"><svg viewBox="0 0 24 24" fill="#0c1116"><path d="M3 6h11v9H3zM14 9h4l3 3.5V15h-7z"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>${esc(placa)}</div>`}); }
@@ -862,7 +870,8 @@ function desenharMapa(soTempo){
       return `<div class="it" data-mp="rota" data-id="${esc(r.id)}"><span class="bol" style="background:${c};width:14px;height:14px"></span><div class="grow"><b>${esc(r.placa)}</b> · ${esc(r.mot||"—")}${r.por==="simulacao"?` <span class="pill bad">simulada</span>`:""}
         <div class="small mut">${esc(r.nomeRota||"")}${r.nomeRota?" · ":""}${ok}/${tot} entregues${oc?` · ${oc} não entregue(s)`:""}</div>
         <div style="height:5px;background:var(--panel2);border-radius:3px;margin:5px 0 3px;overflow:hidden;display:flex"><i style="width:${100*ok/tot}%;background:#3ecf8e"></i><i style="width:${100*oc/tot}%;background:#6b7280"></i></div>
-        <div class="small dim">${E.acabou?"Rota finalizada":!E.iniciou?`Ainda não saiu · previsto ${esc(r.saidaPrev||"")}`:pr?`${pr.s==="agora"?"No cliente":"Próxima"}: ${esc(nomeCli(pr.p))}`:""}</div></div></div>`; }).join("")}</div>`;
+        <div class="small dim">${E.acabou?"Rota finalizada":!E.iniciou?`Ainda não saiu · previsto ${esc(r.saidaPrev||"")}`:pr?`${pr.s==="agora"?"No cliente":"Próxima"}: ${esc(nomeCli(pr.p))}`:""}</div>
+        ${(r.alertas||[]).map(a=>`<div class="small" style="color:#f26d6d;margin-top:3px">⚠ ${esc(a.m)}</div>`).join("")}</div></div>`; }).join("")}</div>`;
   else { const {E,c}=resumo[0], r=um, ok=E.ps.filter(x=>x.s==="ok").length;
     lista.innerHTML=`<div class="row" style="justify-content:space-between;margin-bottom:6px"><div><span class="lbl">${esc(r.placa)} · ${esc(r.mot||"sem motorista")}</span><h3>${ok} de ${E.ps.length} entregues</h3></div><span class="bol" style="background:${c};width:16px;height:16px"></span></div>
       <div class="small mut" style="margin-bottom:8px">${esc(E.cam?.txt||"")}${r.retornoPrev?` · retorno previsto ${hBR(r.retornoPrev)}`:""}</div>
@@ -872,12 +881,12 @@ function desenharMapa(soTempo){
 /* ================= PRÊMIO (motoristas e ajudantes) =================
  * Pontuação 0–100 por pessoa = média ponderada dos indicadores que têm dado (peso redistribuído quando falta dado)
  * + ajustes (elogios, reclamações, advertências). Pesos, mínimo de rotas e nome do programa ficam em Regras (Config 'premio'). */
-const PREMIO_PADRAO={nome:"Rota de Ouro Schuh",minRotas:20,limite:20,motorLigadoMin:5,velMax:90,
+const PREMIO_PADRAO={nome:"Rota de Ouro Schuh",minRotas:20,limite:20,motorLigadoMin:5,velMax:90,velAlerta:115,
   mot:{ent100:20,consumo:15,velocidade:15,seguranca:10,cuidado:10,assiduidade:10,pontual:10,motor:5,canhoto:3,roteiro:2},
   aju:{ent100:30,mercadoria:25,caixa:20,assiduidade:15,pontual:10},nomesPonto:{}};
 const IND={ent100:"Entregas 100%",canhoto:"Canhoto no ato",pontual:"Pontualidade",roteiro:"Seguiu o roteiro",consumo:"Consumo (km/l)",
   seguranca:"Direção segura",cuidado:"Cuidado c/ caminhão",mercadoria:"Cuidado c/ mercadoria",caixa:"Organização do caixa",assiduidade:"Assiduidade",velocidade:"Velocidade",motor:"Motor desligado nas paradas"};
-const IND_DESC={velocidade:"dias rodados sem passar da velocidade máxima das Regras (rastreador, automático, dia anterior)",motor:"paradas de 5 min ou mais sem o motor ligado além da tolerância das Regras (rastreador, Relatório de Paradas, automático)",ent100:"entregas sem ocorrência nem problema ÷ entregas registradas",canhoto:"entregas com foto do canhoto no ato",pontual:"chegadas até 30 min do horário previsto",
+const IND_DESC={velocidade:"dias rodados sem passar da velocidade máxima das Regras (rastreador, automático, dia anterior)",motor:"paradas de 5 min ou mais sem o motor ligado além da tolerância das Regras (rastreador, Relatório de Paradas, automático)",ent100:"entregas sem ocorrência nem problema ÷ entregas registradas",canhoto:"entregas com foto do canhoto no ato",pontual:"rotas que saíram até 30 min da saída prevista (início da rota no app)",
   roteiro:"entregas feitas na ordem planejada",consumo:"km/l do motorista × meta do caminhão (ou média do caminhão no período, se não houver meta): 85% = 0; 100% ou mais = nota cheia",
   seguranca:"perde pontos por multa (leve 3, média 4, grave 5, gravíssima 7; zera com 20)",cuidado:"perde pontos por avaria, acidente com culpa e caminhão sujo / checklist não feito",
   mercadoria:"perde pontos por avaria ou falta de mercadoria",assiduidade:"faltas e atrasos do ponto, média por mês (Secullum: cada dia de falta −5, cada hora de atraso −1) + faltas e atrasos registrados aqui",
@@ -1009,7 +1018,8 @@ function vPremio(){
       <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><label class="f"><span class="lbl">Mínimo de rotas no ano</span><input id="prMin" inputmode="numeric" value="${cfg.minRotas}"></label>
       <label class="f"><span class="lbl">Pontos que zeram um indicador</span><input id="prLim" inputmode="numeric" value="${cfg.limite}"></label>
       <label class="f"><span class="lbl">Motor ligado parado: tolerância (min)</span><input id="prMotor" inputmode="numeric" value="${cfg.motorLigadoMin}"></label>
-      <label class="f"><span class="lbl">Velocidade máxima (km/h)</span><input id="prVel" inputmode="numeric" value="${cfg.velMax}"></label></div>
+      <label class="f"><span class="lbl">Velocidade máxima (km/h)</span><input id="prVel" inputmode="numeric" value="${cfg.velMax}"></label>
+      <label class="f"><span class="lbl">Alerta ao vivo de velocidade (km/h)</span><input id="prVelAl" inputmode="numeric" value="${cfg.velAlerta||115}"></label></div>
       <span class="lbl" style="margin-top:6px">Pesos · Motorista (soma ${soma(cfg.mot)})</span><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px">${ind("mot",cfg.mot)}</div>
       <span class="lbl" style="margin-top:6px">Pesos · Ajudante (soma ${soma(cfg.aju)})</span><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px">${ind("aju",cfg.aju)}</div>
       <span class="lbl" style="margin-top:6px">Meta de km/l por caminhão (deixe vazio para usar a média do período)</span><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px">${(S.cfg.placas||[]).map(pl=>`<label class="f"><span class="lbl">${esc(pl)}</span><input data-meta="${esc(pl)}" inputmode="decimal" value="${esc((cfg.metas||{})[pl]??"")}" placeholder="ex.: 3,2"></label>`).join("")}</div>
@@ -1035,7 +1045,7 @@ async function acaoPremio(a,el){
     try{ await api("api_salvarOcorrencia",S.token,o); S.pr.f={data:o.data,funcao:o.funcao}; toast("Ocorrência salva."); carregarPremio(); }catch(e){ toast(e.message); } return; }
   if(a==="prExcOc"||a==="prExcAb"){ const k=a==="prExcOc"?"confOc":"confAb", id=el.dataset.id; if(S.pr[k]!==id){ S.pr[k]=id; render(); return; } S.pr[k]=null;
     try{ await api(a==="prExcOc"?"api_excluirOcorrencia":"api_excluirAbastecimento",S.token,id); toast("Excluído."); carregarPremio(); }catch(e){ toast(e.message); } return; }
-  if(a==="prSalvarCfg"){ const c=premioCfg(); c.nome=($("#prNome").value||"Entregas Show").trim(); c.minRotas=Number($("#prMin").value)||0; c.limite=Number($("#prLim").value)||20; c.motorLigadoMin=Math.max(5,Number($("#prMotor").value)||5); c.velMax=Math.max(80,Number($("#prVel").value)||90);
+  if(a==="prSalvarCfg"){ const c=premioCfg(); c.nome=($("#prNome").value||"Entregas Show").trim(); c.minRotas=Number($("#prMin").value)||0; c.limite=Number($("#prLim").value)||20; c.motorLigadoMin=Math.max(5,Number($("#prMotor").value)||5); c.velMax=Math.max(80,Number($("#prVel").value)||90); c.velAlerta=Math.max(80,Number($("#prVelAl").value)||115);
     document.querySelectorAll("[data-peso]").forEach(i=>{ const [g,k]=i.dataset.peso.split("."); c[g][k]=Number(i.value)||0; });
     c.metas={}; document.querySelectorAll("[data-meta]").forEach(i=>{ const v=numX(i.value); if(v>0) c.metas[i.dataset.meta]=v; });
     c.nomesPonto={}; $("#prNomes").value.split(/\r?\n/).forEach(l=>{ const [a,b]=l.split("="); if(a&&b&&a.trim()&&b.trim()) c.nomesPonto[a.trim()]=b.trim().toUpperCase(); });
@@ -1096,10 +1106,13 @@ function achatar(rotas){
   rotas.forEach(r0=>{
     const r={...r0,paradas:(r0.paradas||[]).map(p=>({...p}))};
     const feitas=r.paradas.filter(p=>p.cheg&&p.said).sort((a,b)=>new Date(a.cheg)-new Date(b.cheg));
-    const ordemPlan=[...feitas].sort((a,b)=>(a.ordPlan||0)-(b.ordPlan||0)).map(p=>p.k);
-    let ant=r.ini; feitas.forEach((p,i)=>{ p._desl=ant?minEntre(ant,p.cheg):null; ant=p.said; p._naOrdem=ordemPlan[i]===p.k; });
+    // 02/12/2026: na ordem = era a de menor ordPlan entre as que ainda faltavam (antes comparava só entre as já feitas: 1 entrega dava sempre 100%)
+    const antes=new Set();
+    let ant=r.ini; feitas.forEach(p=>{ p._desl=ant?minEntre(ant,p.cheg):null; ant=p.said;
+      const min=Math.min(...r.paradas.filter(q=>!antes.has(q.k)&&q.ordPlan).map(q=>Number(q.ordPlan)));
+      p._naOrdem=!p.ordPlan||Number(p.ordPlan)===min; antes.add(p.k); });
     r.paradas.forEach(p=>{ p._r=r; p._tcli=(p.cheg&&p.said)?minEntre(p.cheg,p.said):null;
-      p._distM=(p.gpsCheg&&(p.gps==="r"||p.gps==="a"))?hav(p.gpsCheg,p)*1000:null; out.push(p); });
+      p._distM=(p.gpsCheg&&(p.gps==="r"||p.gps==="a"||p.gps==="g"))?hav(p.gpsCheg,p)*1000:null; out.push(p); });
   });
   return out;
 }
@@ -1121,7 +1134,7 @@ function gerarDemo(){
       t+=kmRod(cur,GARAGEM)/50*3600000; r.fim=new Date(t).toISOString(); r.st="fim"; rotas.push(r); }); }
   return rotas;
 }
-const dadosPeriodo = () => S.demo ? gerarDemo() : S.rotasP;
+const dadosPeriodo = () => S.demo ? gerarDemo() : (S.rotasP||[]).filter(r=>r.por!=="simulacao"); // 02/12/2026: simulações fora do Painel e dos Canhotos
 
 /* ================= gráficos ================= */
 function niceStep(max){ const r=max/4, p=Math.pow(10,Math.floor(Math.log10(r))), m=r/p; return (m<=1?1:m<=2?2:m<=5?5:10)*p; }
@@ -1175,7 +1188,8 @@ function vPainel(){
   const comCanh=ent.filter(p=>p.canhoto).length, fotoPend=feitas.filter(p=>p.fotoPend).length;
   const rotasFim=rotas.filter(r=>r.ini&&r.fim), jorn=rotasFim.map(r=>minEntre(r.ini,r.fim));
   const entHora=rotasFim.length? rotasFim.reduce((s,r)=>s+r.paradas.filter(p=>p.st==="ok").length,0)/(jorn.reduce((a,b)=>a+b,0)/60) : null;
-  const naOrdem=feitas.filter(p=>p._naOrdem).length, pont=feitas.filter(p=>p.prev&&p.cheg), noHorario=pont.filter(p=>Math.abs(minEntre(p.prev,p.cheg))<=30).length;
+  // 02/12/2026: pontualidade = rota saiu até 30 min da saída prevista (a previsão de cada chegada deixa de valer quando a ordem muda)
+  const naOrdem=feitas.filter(p=>p._naOrdem).length, pont=rotas.filter(r=>r.ini&&/^\d{1,2}:\d{2}$/.test(r.saidaPrev||"")), noHorario=pont.filter(r=>Math.abs(minEntre(saidaPrevISO(r),r.ini))<=30).length;
   const prob=ent.filter(p=>p.prob).length, kmPlan=rotas.reduce((s,r)=>s+(r.kmPlan||0),0);
   const kmReal=rotas.filter(r=>r.kmIni&&r.kmFim).reduce((s,r)=>s+(Number(String(r.kmFim).replace(/\D/g,""))-Number(String(r.kmIni).replace(/\D/g,""))),0);
   const ttRast=avg(feitas.filter(p=>p.tm).map(p=>p.tm));
@@ -1189,7 +1203,7 @@ function vPainel(){
     <div class="kpi"><span class="lbl">Deslocamento</span><b>${fmtMin(avg(desl))}</b><span class="s">média entre clientes</span></div>
     <div class="kpi info"><span class="lbl">Entregas por hora</span><b>${fmtN(entHora,1)}</b><span class="s">jornada média ${fmtMin(avg(jorn))}</span></div>
     <div class="kpi"><span class="lbl">Seguiu o roteiro</span><b>${pct(naOrdem,feitas.length)??"—"}%</b><span class="s">na ordem planejada</span></div>
-    <div class="kpi"><span class="lbl">Chegada no horário</span><b>${pct(noHorario,pont.length)??"—"}%</b><span class="s">até 30 min do previsto</span></div>
+    <div class="kpi"><span class="lbl">Saída no horário</span><b>${pct(noHorario,pont.length)??"—"}%</b><span class="s">até 30 min da saída prevista</span></div>
     <div class="kpi ${longe.length?"bad":"ok"}"><span class="lbl">Cheguei no local</span><b>${pct(comGps.length-longe.length,comGps.length)??"—"}%</b><span class="s">GPS a até ${RAIO_CLIENTE_M} m do cliente${longe.length?` · ${longe.length} longe`:""}</span></div>
     ${kmReal>0?`<div class="kpi"><span class="lbl">Km rodados</span><b>${fmtN(kmReal)}</b><span class="s">pelo odômetro</span></div>`:""}
   </div>`;
@@ -1232,7 +1246,7 @@ function vConferencia(rotas,P){
   const feitas=P.filter(p=>p.cheg&&p.said);
   let conf=0, difs=[], atrasoMarc=[];
   feitas.forEach(p=>{ const a=new Date(p.cheg).getTime()-15*60000, b=new Date(p.said).getTime()+15*60000;
-    const ref=temLocal(p)&&(p.gps==="r"||p.gps==="a")?p:(p.gpsCheg||null);
+    const ref=temLocal(p)&&(p.gps==="r"||p.gps==="a"||p.gps==="g")?p:(p.gpsCheg||null);
     const m=rp.find(x=>x.p===p._r.placa&&x.tf>=a&&x.ti<=b&&(!ref||hav(ref,x)*1000<=RAIO_CLIENTE_M));
     if(m){ conf++; difs.push(Math.abs(p._tcli-m.m)); const atr=(new Date(p.cheg).getTime()-m.ti)/60000; if(atr>10) atrasoMarc.push({p,atr}); } });
   const fora=[];
