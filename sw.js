@@ -1,5 +1,5 @@
 // Guarda a tela do app no celular para abrir mesmo sem sinal. Os dados vão para o servidor (Apps Script), não passam por aqui.
-const V = "entregas-v17";
+const V = "entregas-v19";
 const ARQ = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => c.addAll(ARQ))); self.skipWaiting(); });
 self.addEventListener("activate", e => {
@@ -9,6 +9,7 @@ function comPrazo(p, ms) { return Promise.race([p, new Promise((_, rej) => setTi
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
   const u = new URL(e.request.url);
+  if (u.origin === location.origin && /sw\.js$/.test(u.pathname)) return; // checagem de versão nova: sempre direto no site
   if (u.origin === location.origin) {
     // rede primeiro (pega a versão nova); sem sinal ou sinal fraco, usa a cópia guardada
     e.respondWith(comPrazo(fetch(e.request), 5000).then(r => {
