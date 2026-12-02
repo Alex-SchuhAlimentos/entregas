@@ -448,7 +448,7 @@ function formVolta(p,f){ // 2 toques: descarregou algo? + onde encaixar a volta
     <div class="row">${b(true,"Sim, parte")}${b(false,"Não")}</div>
     <label class="f"><span class="lbl">Motivo</span><select id="voltaMot">${MOTIVOS_VOLTA.map(x=>`<option ${f.voltaMot===x?"selected":""}>${x}</option>`).join("")}</select></label>
     <label class="f"><span class="lbl">Quando voltar</span><select id="voltaOnde"><option value="prox" ${f.voltaOnde!=="fim"?"selected":""}>Depois das próximas 2 entregas</option><option value="fim" ${f.voltaOnde==="fim"?"selected":""}>No fim da rota</option></select></label>
-    <div class="row"><button class="ghost" style="flex:1" data-a="cancelaVolta" data-k="${p.k}">Voltar</button><button class="pri" style="flex:2" data-a="confVolta" data-k="${p.k}" ${f.parc===undefined?"disabled":""}>Liberar e seguir</button></div>
+    <div class="row"><button class="ghost" style="flex:1" data-a="cancelaVolta" data-k="${p.k}">Cancelar</button><button class="pri" style="flex:2" data-a="confVolta" data-k="${p.k}" ${f.parc===undefined?"disabled":""}>Liberar e seguir</button></div>
     <div class="small dim">O app guarda esta visita e lembra você de voltar. Na volta, toque em CHEGUEI e conclua com o canhoto.</div></div>`;
 }
 function formOcorrencia(p,f){
