@@ -219,7 +219,7 @@ const IDB = { db:null,
  * A cada 10 min (e quando o app volta para a frente) lê o sw.js do site: se a versão (V) mudou, há tela nova.
  * Motorista/ajudante: recarrega sozinho quando ninguém está preenchendo nada (registros já ficam guardados no celular).
  * Gestão ou com algo em preenchimento: mostra a faixa "Nova versão do app" com o botão Atualizar. */
-const APP_V = "entregas-v22"; // manter igual ao V do sw.js
+const APP_V = "entregas-v23"; // manter igual ao V do sw.js
 function preenchendo(){
   if(camStream||S.abAberto||S.sync.rodando) return true;
   const a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value) return true;
@@ -1376,18 +1376,22 @@ function baseRastreador(){
 /* ================= CANHOTOS ================= */
 const THUMBS=new Map();
 function vCanhotos(){
-  const q=(S.qc||"").trim().toLowerCase();
+  // 03/12/2026: busca sem acento/maiúscula; NF digitada sem pontos acha "000.389.004"; procura também nº do pedido e as NFs do romaneio (p.nfs)
+  const sa=s=>String(s??"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
+  const q=sa((S.qc||"").trim()), qd=q.replace(/\D/g,"").replace(/^0+/,""), ehNum=/^[\d.\s-]+$/.test(q)&&qd.length>0;
   const P=achatar(filtrar(dadosPeriodo())).filter(p=>p.st==="ok"||p.st==="oc");
-  const lista=P.filter(p=>!q||String(p.nf).toLowerCase().includes(q)||String(p.cod)===q||(p.nome||"").toLowerCase().includes(q)||(p.fant||"").toLowerCase().includes(q)||(p.cid||"").toLowerCase().includes(q)||(p.receb||"").toLowerCase().includes(q)).sort((a,b)=>new Date(b.said)-new Date(a.said));
+  const nums=p=>[p.nf,...(p.nfs||[]),...(p.pedidos||[])].map(x=>String(x??"").replace(/\D/g,"").replace(/^0+/,"")).filter(Boolean);
+  const lista=P.filter(p=>!q||(ehNum&&(String(p.cod)===qd||(qd.length>=4&&nums(p).some(n=>n.includes(qd)))))||[p.nf,p.nome,p.fant,p.cid,p.receb].some(x=>sa(x).includes(q))).sort((a,b)=>new Date(b.said)-new Date(a.said));
+  const nfTxt=p=>{ const l=[...new Set([p.nf,...(p.nfs||[])].filter(Boolean).map(String))]; return l.length?"NF "+l.join(", "):""; };
   const semFoto=P.filter(p=>p.st==="ok"&&!p.canhoto&&!p.fotoPend).length, pend=P.filter(p=>p.fotoPend).length;
   let h=(S.demo?`<div class="banner" style="margin-bottom:14px">DADOS DE EXEMPLO — sem fotos reais.</div>`:"")+filtrosHtml()+`
-    <div class="card grid" style="margin-bottom:14px"><label class="f"><span class="lbl">Procurar canhoto</span><input id="qc" value="${esc(S.qc||"")}" placeholder="Nº da NF, código, nome do cliente, cidade ou quem recebeu" autocomplete="off" style="font-size:16px;min-height:48px"></label>
+    <div class="card grid" style="margin-bottom:14px"><label class="f"><span class="lbl">Procurar canhoto</span><input id="qc" value="${esc(S.qc||"")}" placeholder="Nº da NF ou do pedido, código, nome do cliente, cidade ou quem recebeu" autocomplete="off" style="font-size:16px;min-height:48px"></label>
     <div class="row small mut"><span>${fmtN(lista.length)} registro(s)</span>${pend?`<span class="pill acc">${pend} foto(s) aguardando sinal do motorista</span>`:""}${semFoto&&!S.demo?`<span class="pill bad">${semFoto} sem foto</span>`:""}<span>As fotos também ficam no Google Drive: App Entregas › Canhotos (nome do arquivo com data, NF e cliente).</span></div></div>`;
   if(!lista.length) return h+`<div class="card empty"><h3>${P.length?"Nada encontrado com essa busca":"Nenhum canhoto no período"}</h3><p>${P.length?"Confira o número da NF ou aumente o período.":"Cada entrega concluída guarda a foto do canhoto com data, hora, caminhão e quem recebeu."}</p></div>`;
   return h+`<div class="cgrid">${lista.slice(0,60).map(p=>{ const id=p.canhoto||p.fotoOc; return `<button class="cc" data-a="ver" data-r="${esc(p._r.id)}" data-k="${esc(p.k)}">
     <div class="im" ${id?`data-thumb="${esc(id)}"`:""}>${id?(THUMBS.get(id)?`<img src="${THUMBS.get(id)}" alt="">`:"carregando…"):(p.fotoPend?"foto aguardando sinal":p.st==="oc"?"não entregue":"sem foto")}</div>
     <div class="tx"><div class="row" style="justify-content:space-between;gap:6px"><b class="ell grow">${esc(nomeCli(p))}</b>${p.st==="oc"?`<span class="pill bad">ocorrência</span>`:p.prob?`<span class="pill acc">problema</span>`:`<span class="pill ok">ok</span>`}</div>
-    <div class="small mut">${p.nf?"NF "+esc(p.nf)+" · ":""}${dtBR(p.said)}</div><div class="small dim ell">${esc(p.cid)} · ${esc(p._r.placa)}${p.receb?" · "+esc(p.receb):""}</div></div></button>`; }).join("")}</div>
+    <div class="small mut ell">${nfTxt(p)?esc(nfTxt(p))+" · ":""}${dtBR(p.said)}</div><div class="small dim ell">${esc(p.cid)} · ${esc(p._r.placa)}${p.receb?" · "+esc(p.receb):""}</div></div></button>`; }).join("")}</div>
     ${lista.length>60?`<div class="small mut" style="margin-top:10px">Mostrando 60 de ${lista.length}. Refine a busca.</div>`:""}`;
 }
 let thumbsRodando=0;
@@ -1399,7 +1403,7 @@ function carregarThumbs(){
 async function abrirFoto(rid,k){
   const r=dadosPeriodo().find(x=>x.id===rid), p=r&&r.paradas.find(x=>x.k===k); if(!p) return;
   const id=p.canhoto||p.fotoOc, d=document.createElement("div"); d.className="lb";
-  d.innerHTML=`<div class="row" style="justify-content:space-between"><div class="grow"><b>${esc(nomeCli(p))}</b> <span class="mut">· ${esc(p.nome)} · cód. ${esc(p.cod)}</span><div class="small mut">${p.nf?"NF "+esc(p.nf)+" · ":""}Chegou ${dtBR(p.cheg)} · saiu ${hBR(p.said)} · ${fmtMin(tCli(p))} no cliente · ${esc(r.placa)} · ${esc(r.mot||"")}${p.receb?" · recebido por "+esc(p.receb):""}${p.gpsCheg?` · GPS ±${esc(p.gpsCheg.acc)} m`:""}</div>
+  d.innerHTML=`<div class="row" style="justify-content:space-between"><div class="grow"><b>${esc(nomeCli(p))}</b> <span class="mut">· ${esc(p.nome)} · cód. ${esc(p.cod)}</span><div class="small mut">${(()=>{ const l=[...new Set([p.nf,...(p.nfs||[])].filter(Boolean).map(String))]; return l.length?"NF "+esc(l.join(", "))+" · ":""; })()}${p.pedidos&&p.pedidos.length?"Pedido "+esc(p.pedidos.join(", "))+" · ":""}Chegou ${dtBR(p.cheg)} · saiu ${hBR(p.said)} · ${fmtMin(tCli(p))} no cliente · ${esc(r.placa)} · ${esc(r.mot||"")}${p.receb?" · recebido por "+esc(p.receb):""}${p.gpsCheg?` · GPS ±${esc(p.gpsCheg.acc)} m`:""}</div>
     ${p.oc?`<div class="small" style="color:var(--bad)">${esc(p.oc.tipo)}${p.oc.obs?" — "+esc(p.oc.obs):""}</div>`:""}${p.prob?`<div class="small" style="color:var(--acc)">${esc(p.prob.tipo)}${p.prob.obs?" — "+esc(p.prob.obs):""}</div>`:""}</div>
     <div class="row">${id?`<a class="btn" href="${HG}drive.google.com/file/d/${esc(id)}/view" target="_blank" rel="noopener">Abrir no Drive</a>`:""}<button data-x="1">Fechar</button></div></div>
     ${id?`<div class="empty" id="lbImg">Carregando foto…</div>`:`<div class="empty">Sem foto para esta entrega.</div>`}`;
