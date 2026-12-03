@@ -216,7 +216,7 @@ const IDB = { db:null,
  * A cada 10 min (e quando o app volta para a frente) lê o sw.js do site: se a versão (V) mudou, há tela nova.
  * Motorista/ajudante: recarrega sozinho quando ninguém está preenchendo nada (registros já ficam guardados no celular).
  * Gestão ou com algo em preenchimento: mostra a faixa "Nova versão do app" com o botão Atualizar. */
-const APP_V = "entregas-v19"; // manter igual ao V do sw.js
+const APP_V = "entregas-v20"; // manter igual ao V do sw.js
 function preenchendo(){
   if(camStream||S.abAberto||S.sync.rodando) return true;
   const a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value) return true;
@@ -257,6 +257,8 @@ async function boot(){
   setInterval(()=>{ sincronizar(); },25000);
   document.addEventListener("visibilitychange",()=>{ if(!document.hidden) verVersao(); });
   setTimeout(verVersao,15000); setInterval(verVersao,10*60000);
+  // 03/12/2026: em rota, busca a rota a cada 1 min para ver o que o colega (motorista/ajudante) registrou no outro celular
+  setInterval(()=>{ if(S.token&&S.view==="motorista"&&navigator.onLine&&!preenchendo()&&rotasHoje().some(r=>r.ini&&r.st!=="fim")) atualizarMinhas(); },60000);
   if(!S.token){ S.view="login"; render(); return; }
   entrouOk();
   api("api_me",S.token).then(me=>{ S.me=me; IDB.set("me",me); montarAbas(); render(); }).catch(()=>{});
@@ -309,7 +311,7 @@ function aplicarEvento(r, ev){
   const feitas = r.paradas.filter(x=>x.st==="ok"||x.st==="oc").length;
   if(ev.tipo==="iniciar"){ if(!r.ini){ r.ini=ev.ts; r.st="and"; r.kmIni=ev.km||null; } }
   else if(ev.tipo==="finalizar"){ r.fim=ev.ts; r.st="fim"; r.kmFim=ev.km||null; }
-  else if(ev.tipo==="cheguei"){ if(p&&p.st==="pend"){ p.st="cli"; p.cheg=ev.ts; if(ev.gps) p.gpsCheg=ev.gps; } }
+  else if(ev.tipo==="cheguei"){ if(p&&p.st==="pend"){ p.st="cli"; p.cheg=ev.ts; p.quem=ev.quem||""; if(ev.gps) p.gpsCheg=ev.gps; } } // várias abertas ao mesmo tempo são permitidas
   else if(ev.tipo==="depois"){ if(p&&p.st==="pend"){ r.paradas.splice(r.paradas.indexOf(p),1); r.paradas.push(p); } }
   else if(ev.tipo==="voltar"){ // cliente pediu para voltar mais tarde: guarda a visita, libera a fila e encaixa a volta depois das próximas 2 entregas (ou no fim)
     if(p&&p.st==="cli"){ (p.vis=p.vis||[]).push({cheg:p.cheg,said:ev.ts,parc:!!ev.parcial,mot:ev.motivo||""}); p.st="pend"; p.cheg=null; p.volta=ev.ts;
@@ -335,7 +337,9 @@ function juntarServidor(lista, completa){
   if(completa){ const ids=new Set(lista.map(r=>r.id)); [...mapa.keys()].forEach(id=>{ if(!ids.has(id) && !pend.some(e=>e.rotaId===id)) mapa.delete(id); }); }
   lista.forEach(r=>{ r.evs=[]; pend.filter(e=>e.rotaId===r.id).forEach(e=>aplicarEvento(r,e)); mapa.set(r.id,r); });
   S.minhas=[...mapa.values()].filter(r=>r.data===hoje() || r.data===amanhaStr() || pend.some(e=>e.rotaId===r.id));
-  IDB.set("minhas",S.minhas); if(S.view==="motorista") render();
+  IDB.set("minhas",S.minhas);
+  const a=document.activeElement; // não redesenha enquanto alguém digita (perderia o texto); a próxima ação redesenha
+  if(S.view==="motorista" && !(a&&/^(INPUT|TEXTAREA)$/.test(a.tagName))) render();
 }
 async function salvarLocal(){ await IDB.set("fila",S.fila); await IDB.set("minhas",S.minhas); }
 async function sincronizar(){
@@ -386,7 +390,19 @@ const posAtual = () => (S.pos && Date.now()-S.pos.t<180000) ? {la:S.pos.la,lo:S.
 /* ================= MOTORISTA ================= */
 function rotasHoje(){ return S.minhas.filter(r=>r.data===hoje()); }
 function rotaSel(){ const l=rotasHoje(); return l.find(r=>r.id===S.rotaSel) || (l.length===1?l[0]:null); }
-function paradaAtual(r){ return r.paradas.find(p=>p.st==="cli") || r.paradas.find(p=>p.st==="pend"); }
+/* 03/12/2026 (sugestões do Cleiton): o motorista toca no cliente que quiser na lista, e pode haver mais de uma entrega aberta
+ * (ajudante numa, motorista em outra). Cartão principal: a escolhida na lista; senão a aberta por quem está neste celular;
+ * senão a próxima pendente; senão a aberta por outro. As outras abertas aparecem em "Em andamento". */
+const souEu = p => !p.quem || !S.me || p.quem===S.me.nome;
+function paradaAtual(r){
+  const sel=S.parSel&&r.paradas.find(p=>p.k===S.parSel&&(p.st==="pend"||p.st==="cli")); if(sel) return sel;
+  S.parSel=null;
+  return r.paradas.find(p=>p.st==="cli"&&souEu(p)) || r.paradas.find(p=>p.st==="pend") || r.paradas.find(p=>p.st==="cli");
+}
+function emAndamento(r,p){
+  const l=r.paradas.filter(x=>x.st==="cli"&&x!==p); if(!l.length) return "";
+  return `<div class="card" style="margin-bottom:12px;padding:10px 14px"><span class="lbl">Em andamento (${l.length+(p&&p.st==="cli"?1:0)}) · toque para abrir</span><div class="grid" style="gap:6px;margin-top:6px">${l.map(x=>`<button data-a="selPar" data-k="${x.k}" style="justify-content:flex-start;text-align:left;min-height:44px"><b>${r.paradas.indexOf(x)+1}</b>&nbsp;· ${esc(nomeCli(x))} · desde ${hBR(x.cheg)}${x.quem?` · ${esc(x.quem)}`:""}</button>`).join("")}</div></div>`;
+}
 /* ---------- abastecimento: foto do cupom/NF + km + litros (base do km/l por caminhão e por motorista) ---------- */
 function vAbastecimento(){
   const f=S.form.__ab||(S.form.__ab={}); const r=rotasHoje()[0];
@@ -445,7 +461,7 @@ function vMotorista(){
   const p=paradaAtual(r);
   if(!p) return h+`<div class="card grid"><h3>Todas as entregas registradas</h3><label class="f"><span class="lbl">Km do odômetro na chegada (opcional)</span><input id="kmFim" inputmode="numeric"></label>
     <button class="big pri" data-a="finalizar">FINALIZAR ROTA (CHEGUEI NA GARAGEM)</button></div>`+listaParadas(r)+rodapeMot();
-  return h+cartaoParada(r,p)+listaParadas(r)+rodapeMot();
+  return h+emAndamento(r,p)+cartaoParada(r,p)+listaParadas(r,p)+rodapeMot();
 }
 function rodapeMot(){ return S.me&&S.me.perfil!=="GESTOR"?`<div style="text-align:center;margin:22px 0 8px"><button class="ghost small" data-tab="sair" style="min-height:36px">Sair do app</button></div>`:""; }
 function cartaoParada(r,p){
@@ -493,11 +509,13 @@ function formOcorrencia(p,f){
     <button data-a="foto" data-k="${p.k}">${f.url?"Tirar outra foto":"Foto da fachada / comprovante (opcional)"}</button>
     <div class="row"><button class="ghost" style="flex:1" data-a="cancelaOc" data-k="${p.k}">Voltar</button><button class="pri" style="flex:2" data-a="registrarOc" data-k="${p.k}">Registrar e seguir</button></div></div>`;
 }
-function listaParadas(r){
-  return `<div class="card"><h3 style="margin-bottom:6px">Roteiro do dia</h3><div class="list">${r.paradas.map((p,i)=>{
+function listaParadas(r,atual){
+  const toca=r.ini&&r.st!=="fim"; // em rota: tocar no cliente abre a entrega dele
+  return `<div class="card"><h3 style="margin-bottom:6px">Roteiro do dia</h3>${toca?`<div class="small dim" style="margin-bottom:6px">Toque no cliente para abrir a entrega dele.</div>`:""}<div class="list">${r.paradas.map((p,i)=>{
     const cls=p.st==="ok"?"ok":p.st==="oc"?"bad":"";
     const info=p.st==="ok"?`Entregue ${hBR(p.said)} · ${fmtMin(tCli(p))} no cliente${p.vis&&p.vis.length?" (2 visitas)":""}${p.fotoPend?" · foto aguardando sinal":""}`:p.st==="oc"?`${esc(p.oc?.tipo||"Ocorrência")} · ${hBR(p.said)}`:p.st==="cli"?`No cliente desde ${hBR(p.cheg)}`:p.volta?`<b style="color:#f5b33c">VOLTAR</b> · ${esc(txtVolta(p))}`:`Previsto ${hBR(p.prev)}`;
-    return `<div class="it"><span class="badge ${cls}">${i+1}</span><div class="grow"><div class="ell"><b>${esc(nomeCli(p))}</b> <span class="mut">· ${esc(p.cid)}</span></div><div class="small mut">${info}${p.nf?` · NF ${esc(p.nf)}`:""}</div></div></div>`; }).join("")}</div></div>`;
+    const clic=toca&&(p.st==="pend"||p.st==="cli"), eAtual=atual&&p===atual;
+    return `<div class="it" ${clic?`data-a="selPar" data-k="${p.k}" style="cursor:pointer;${eAtual?"background:rgba(245,179,60,.10);border-radius:8px":""}"`:""}><span class="badge ${cls}">${i+1}</span><div class="grow"><div class="ell"><b>${esc(nomeCli(p))}</b> <span class="mut">· ${esc(p.cid)}</span></div><div class="small mut">${eAtual?`<b style="color:#f5b33c">ABERTA AGORA</b> · `:""}${info}${p.st==="cli"&&p.quem?` · ${esc(p.quem)}`:""}${p.nf?` · NF ${esc(p.nf)}`:""}</div></div>${clic&&!eAtual?`<span class="mut" style="font-size:20px;padding-left:6px">›</span>`:""}</div>`; }).join("")}</div></div>`;
 }
 function novoEvento(r,tipo,extra){
   const ev=Object.assign({id:uid(),tipo,rotaId:r.id,ts:new Date().toISOString(),gps:posAtual()},extra||{});
@@ -511,8 +529,13 @@ async function acaoMotorista(a,k,btn){
   const p=k?r.paradas.find(x=>x.k===k):null; const f=k?(S.form[k]||(S.form[k]={})):{};
   if(a==="iniciar"){ novoEvento(r,"iniciar",{km:$("#kmIni")?.value.trim()||null}); }
   else if(a==="finalizar"){ novoEvento(r,"finalizar",{km:$("#kmFim")?.value.trim()||null}); }
-  else if(a==="cheguei"){ novoEvento(r,"cheguei",{k}); }
-  else if(a==="depois"){ novoEvento(r,"depois",{k}); toast("Movida para o fim do roteiro"); }
+  else if(a==="selPar"){ // tocar no cliente (lista ou "Em andamento")
+    if(!p||(p.st!=="pend"&&p.st!=="cli")) return;
+    const at=paradaAtual(r); if(at===p) return;
+    if(p.st==="pend"&&!confirm(`Ir para a entrega ${r.paradas.indexOf(p)+1} (${nomeCli(p)}) agora?`)) return;
+    S.parSel=k; render(); window.scrollTo(0,0); return; }
+  else if(a==="cheguei"){ novoEvento(r,"cheguei",{k,quem:(S.me&&S.me.nome)||""}); S.parSel=k; }
+  else if(a==="depois"){ novoEvento(r,"depois",{k}); if(S.parSel===k) S.parSel=null; toast("Movida para o fim do roteiro"); }
   else if(a==="naoEntregue"){ f.modo="oc"; f.url=null; f.dataUrl=null; render(); return; }
   else if(a==="cancelaOc"){ f.modo=null; f.url=null; f.dataUrl=null; render(); return; }
   else if(a==="volta"){ lerCampos(k); f.modo="volta"; delete f.parc; render(); return; }
@@ -535,6 +558,7 @@ async function acaoMotorista(a,k,btn){
     if(f.url) URL.revokeObjectURL(f.url); delete S.form[k];
     toast(a==="concluir"?"Entrega concluída. Próxima liberada.":"Ocorrência registrada. Próxima liberada.");
   } else return;
+  if(S.parSel&&p&&S.parSel===k&&(p.st==="ok"||p.st==="oc"||(a==="confVolta"))) S.parSel=null; // terminou a escolhida: volta à regra normal
   await salvarLocal(); render(); sincronizar();
 }
 function lerCampos(k){ const f=S.form[k]; if(!f) return;
