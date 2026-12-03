@@ -34,6 +34,9 @@ nav.tabs{display:flex;gap:4px;background:var(--panel);border:1px solid var(--lin
 nav.tabs button{color:var(--mut);background:transparent;border:0;padding:7px 12px;border-radius:7px;font-weight:600;font-size:13px;white-space:nowrap;min-height:34px}
 nav.tabs button.on{background:var(--panel2);color:var(--fg);box-shadow:inset 0 -2px 0 var(--acc)}
 main{max-width:1240px;margin:0 auto}
+main.largo{max-width:1560px}
+.gU{grid-template-columns:minmax(0,1fr) 360px;align-items:start}
+@media(max-width:1100px){.gU{grid-template-columns:1fr}}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .grid{display:grid;gap:14px}
@@ -216,7 +219,7 @@ const IDB = { db:null,
  * A cada 10 min (e quando o app volta para a frente) lê o sw.js do site: se a versão (V) mudou, há tela nova.
  * Motorista/ajudante: recarrega sozinho quando ninguém está preenchendo nada (registros já ficam guardados no celular).
  * Gestão ou com algo em preenchimento: mostra a faixa "Nova versão do app" com o botão Atualizar. */
-const APP_V = "entregas-v21"; // manter igual ao V do sw.js
+const APP_V = "entregas-v22"; // manter igual ao V do sw.js
 function preenchendo(){
   if(camStream||S.abAberto||S.sync.rodando) return true;
   const a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value) return true;
@@ -1408,7 +1411,7 @@ async function abrirFoto(rid,k){
 /* ================= USUÁRIOS ================= */
 function vUsuarios(){
   const l=S.usuarios||[];
-  return `<div class="grid g2" style="align-items:start">
+  return `<div class="grid gU">
    <div class="card"><h2 style="margin-bottom:8px">Acessos</h2>${!S.usrOk?`<div class="empty">Carregando…</div>`:`<div class="tbl"><table><thead><tr><th>Usuário</th><th>Nome</th><th>Perfil</th><th>Situação</th><th>Último acesso</th><th></th></tr></thead><tbody>
     ${l.map(u=>`<tr><td><b>${esc(u.login)}</b></td><td>${esc(u.nome)}</td><td>${({GESTOR:"Gestão",AJUDANTE:"Ajudante"})[u.perfil]||"Motorista"}</td>
       <td>${u.ativo?(u.temPin?`<span class="pill ok">ativo</span>`:`<span class="pill acc">aguarda 1º acesso</span>`):`<span class="pill bad">bloqueado ${u.bloqueadoEm?dBR(u.bloqueadoEm.slice(0,10)):""}</span>`}</td>
@@ -1606,7 +1609,7 @@ function acaoSeparacao(a,el){
 
 /* ================= navegação e eventos ================= */
 function render(){
-  const app=$("#app"); montarAbas();
+  const app=$("#app"); montarAbas(); app.classList.toggle("largo",S.view==="usuarios");
   if(S.view==="login"){ app.innerHTML=vLogin(); return; }
   if(S.view==="motorista") app.innerHTML=vMotorista();
   else if(S.view==="roteirizar"){ if(!S.ed) novaRota(); if(S.diaAtivo!==S.ed.data) carregarDia(S.ed.data); app.innerHTML=vRoteirizar(); }
