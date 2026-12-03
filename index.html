@@ -216,7 +216,7 @@ const IDB = { db:null,
  * A cada 10 min (e quando o app volta para a frente) lê o sw.js do site: se a versão (V) mudou, há tela nova.
  * Motorista/ajudante: recarrega sozinho quando ninguém está preenchendo nada (registros já ficam guardados no celular).
  * Gestão ou com algo em preenchimento: mostra a faixa "Nova versão do app" com o botão Atualizar. */
-const APP_V = "entregas-v20"; // manter igual ao V do sw.js
+const APP_V = "entregas-v21"; // manter igual ao V do sw.js
 function preenchendo(){
   if(camStream||S.abAberto||S.sync.rodando) return true;
   const a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value) return true;
@@ -1418,7 +1418,7 @@ function vUsuarios(){
    </tbody></table></div>`}</div>
    <div class="grid">
     <div class="card grid"><h3>${S.usrEd?"Editar acesso":"Novo acesso"}</h3>
-      <label class="f"><span class="lbl">Usuário (para entrar no app)</span><input id="uLogin" value="${esc(S.usrEd?.login||"")}" ${S.usrEd?"disabled":""} placeholder="ex.: joao.silva" autocapitalize="none"></label>
+      <label class="f"><span class="lbl">Usuário (para entrar no app)</span><input id="uLogin" value="${esc(S.usrEd?.login||"")}" placeholder="ex.: joao (padrão: só o primeiro nome)" autocapitalize="none" autocomplete="off">${S.usrEd?`<span class="small mut">Se trocar, avise a pessoa: ela passa a entrar com o usuário novo e o mesmo PIN.</span>`:""}</label>
       <label class="f"><span class="lbl">Nome (aparece nas rotas e no painel)</span><input id="uNome" value="${esc(S.usrEd?.nome||"")}" placeholder="ex.: João Silva"></label>
       <label class="f"><span class="lbl">Perfil</span><select id="uPerfil"><option value="MOTORISTA" ${!S.usrEd||S.usrEd.perfil==="MOTORISTA"?"selected":""}>Motorista (só as próprias entregas)</option><option value="AJUDANTE" ${S.usrEd?.perfil==="AJUDANTE"?"selected":""}>Ajudante (entregas da rota em que está escalado)</option><option value="GESTOR" ${S.usrEd?.perfil==="GESTOR"?"selected":""}>Gestão (rotas, painel, canhotos, usuários)</option></select></label>
       <div class="row"><button class="pri grow" data-a="salvarUsr">${S.usrEd?"Salvar":"Criar acesso"}</button>${S.usrEd?`<button class="ghost" data-a="cancelUsr">Cancelar</button>`:""}</div></div>
@@ -1433,8 +1433,10 @@ async function acaoUsuarios(a,el){
     else if(a==="resetPin"){ if(S.confPin!==l){ S.confPin=l; render(); return; } S.confPin=null; S.usuarios=await api("api_resetPin",S.token,l); toast("No próximo acesso, ele cria um PIN novo."); }
     else if(a==="editarUsr"){ S.usrEd=S.usuarios.find(u=>u.login===l); render(); return; }
     else if(a==="cancelUsr"){ S.usrEd=null; render(); return; }
-    else if(a==="salvarUsr"){ const u={login:S.usrEd?S.usrEd.login:$("#uLogin").value,nome:$("#uNome").value,perfil:$("#uPerfil").value};
-      S.usuarios=await api("api_salvarUsuario",S.token,u); S.usrEd=null; toast("Acesso salvo."); api("api_config",S.token).then(c=>S.cfg=c); }
+    else if(a==="salvarUsr"){ const novo=$("#uLogin").value.trim().toLowerCase(), u={login:novo,antigo:S.usrEd?S.usrEd.login:"",nome:$("#uNome").value,perfil:$("#uPerfil").value};
+      const troca=S.usrEd&&novo&&novo!==String(S.usrEd.login).toLowerCase();
+      S.usuarios=await api("api_salvarUsuario",S.token,u); if(troca&&S.usrEd.login===S.me.login){ S.me.login=novo; IDB.set("me",S.me); }
+      S.usrEd=null; toast(troca?"Usuário trocado. Avise a pessoa: entra com o usuário novo e o mesmo PIN.":"Acesso salvo."); api("api_config",S.token).then(c=>S.cfg=c); }
     else return;
     render();
   }catch(e){ toast(e.message); }
