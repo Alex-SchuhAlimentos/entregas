@@ -219,7 +219,7 @@ const IDB = { db:null,
  * A cada 10 min (e quando o app volta para a frente) lê o sw.js do site: se a versão (V) mudou, há tela nova.
  * Motorista/ajudante: recarrega sozinho quando ninguém está preenchendo nada (registros já ficam guardados no celular).
  * Gestão ou com algo em preenchimento: mostra a faixa "Nova versão do app" com o botão Atualizar. */
-const APP_V = "entregas-v29"; // manter igual ao V do sw.js
+const APP_V = "entregas-v30"; // manter igual ao V do sw.js
 function preenchendo(){
   if(camStream||S.abAberto||S.sync.rodando) return true;
   const a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value) return true;
@@ -1706,16 +1706,16 @@ function vAfaturar(){
     <div class="kpi"><span class="lbl">Pedidos</span><b>${fmtN(T.peds.size)}</b><span class="s">${fmtN(T.clis.size)} cliente(s)</span></div></div>`;
   const G=afAgrupa(L,x=>x.g), nomeDim={marca:"Marca",grupo:"Grupo",tipo:"Tipo de produto"}[f.dim];
   h+=`<div class="grid g2" style="align-items:start;margin-bottom:14px">
-    <div class="card"><h3>Por ${nomeDim.toLowerCase()}</h3><div class="small mut">Toque para ver só ${f.dim==="marca"?"essa marca":f.dim==="grupo"?"esse grupo":"esse tipo"}</div><div class="tbl" style="margin-top:8px"><table><thead><tr><th>${nomeDim}</th><th class="n">Qtde</th><th class="n">Vol.</th><th class="n">Valor R$</th></tr></thead><tbody>
-      ${G.slice(0,80).map(a=>`<tr data-a="afSel" data-v="${esc(f.sel?"":a.k)}" style="cursor:pointer"><td><b>${esc(a.k)}</b><div class="small dim">${fmtN(a.peds.size)} pedido(s)</div></td><td class="n">${fmtN(a.qt)}</td><td class="n">${fmtN(a.vol,1)}</td><td class="n">${fmtN(a.tot,2)}</td></tr>`).join("")}</tbody></table></div>
+    <div class="card"><h3>Por ${nomeDim.toLowerCase()}</h3><div class="small mut">Toque para ver só ${f.dim==="marca"?"essa marca":f.dim==="grupo"?"esse grupo":"esse tipo"}</div><div class="tbl" style="margin-top:8px"><table><thead><tr><th>${nomeDim}</th><th class="n">Qtde</th><th class="n">Vol.</th><th class="n">Valor R$</th><th class="n" title="Clientes diferentes">Posit.</th></tr></thead><tbody>
+      ${G.slice(0,80).map(a=>`<tr data-a="afSel" data-v="${esc(f.sel?"":a.k)}" style="cursor:pointer"><td><b>${esc(a.k)}</b><div class="small dim">${fmtN(a.peds.size)} pedido(s)</div></td><td class="n">${fmtN(a.qt)}</td><td class="n">${fmtN(a.vol,1)}</td><td class="n">${fmtN(a.tot,2)}</td><td class="n">${fmtN(a.clis.size)}</td></tr>`).join("")}</tbody></table></div>
       ${G.length>80?`<div class="small mut" style="margin-top:8px">Mostrando 80 de ${G.length}. Use a busca.</div>`:""}</div>`;
   // 04/12/2026 v29 (Alex): Por rota ao lado de Por marca (mais importante); Por romaneio embaixo. Total por rota (rota do pedido pela cidade do cliente, tabela rota × cidade da planilha)
   const RO=afAgrupa(L,x=>x.rota).sort((a,b)=>(/^(A definir|Sem rota|Cliente sem)/.test(a.k)-/^(A definir|Sem rota|Cliente sem)/.test(b.k))||b.tot-a.tot);
   h+=`<div class="card"><h3>Por rota (${fmtN(RO.length)})</h3><div class="small mut">${S.af.ag?"Rota da planilha Agendamentos. Romaneio conta inteiro numa rota: a da escala pela placa; sem placa, a das cidades dos clientes (aba Rotas) com mais valor. Sem romaneio: cidade do cliente; cidade em mais de uma rota, a que está na escala dos próximos dias.":"Planilha Agendamentos indisponível agora"+(S.af.agErro?" ("+esc(S.af.agErro)+")":"")+": rota pela tabela fixa de cidades."}</div>
-    <div class="tbl" style="margin-top:8px"><table><thead><tr><th>Rota</th><th class="n">Ped.</th><th class="n">Qtde</th><th class="n">Vol.</th><th class="n">Valor R$</th></tr></thead><tbody>
+    <div class="tbl" style="margin-top:8px"><table><thead><tr><th>Rota</th><th class="n">Ped.</th><th class="n">Qtde</th><th class="n">Vol.</th><th class="n">Valor R$</th><th class="n" title="Clientes diferentes">Posit.</th></tr></thead><tbody>
     ${RO.map(a=>{ const roms=[...new Set(L.filter(x=>x.rota===a.k&&x.rom).map(x=>x.rom))].sort();
-      return `<tr><td><b>${esc(a.k)}</b>${roms.length?`<div class="small dim">romaneio ${esc(roms.join(", "))}</div>`:f.modo!=="sem"?`<div class="small dim">sem romaneio</div>`:""}</td><td class="n">${fmtN(a.peds.size)}</td><td class="n">${fmtN(a.qt)}</td><td class="n">${fmtN(a.vol,1)}</td><td class="n">${fmtN(a.tot,2)}</td></tr>`; }).join("")}
-    <tr><td><b>Total</b></td><td class="n"><b>${fmtN(T.peds.size)}</b></td><td class="n"><b>${fmtN(T.qt)}</b></td><td class="n"><b>${fmtN(T.vol,1)}</b></td><td class="n"><b>${fmtN(T.tot,2)}</b></td></tr></tbody></table></div></div>`;
+      return `<tr><td><b>${esc(a.k)}</b>${roms.length?`<div class="small dim">romaneio ${esc(roms.join(", "))}</div>`:f.modo!=="sem"?`<div class="small dim">sem romaneio</div>`:""}</td><td class="n">${fmtN(a.peds.size)}</td><td class="n">${fmtN(a.qt)}</td><td class="n">${fmtN(a.vol,1)}</td><td class="n">${fmtN(a.tot,2)}</td><td class="n">${fmtN(a.clis.size)}</td></tr>`; }).join("")}
+    <tr><td><b>Total</b></td><td class="n"><b>${fmtN(T.peds.size)}</b></td><td class="n"><b>${fmtN(T.qt)}</b></td><td class="n"><b>${fmtN(T.vol,1)}</b></td><td class="n"><b>${fmtN(T.tot,2)}</b></td><td class="n"><b>${fmtN(T.clis.size)}</b></td></tr></tbody></table></div></div>`;
   h+=`</div>`;
   if(f.modo!=="sem"){ const RR=afAgrupa(L.filter(x=>x.rom),x=>x.rom).sort((a,b)=>b.k-a.k);
     const RTr=afRotas().rom;
