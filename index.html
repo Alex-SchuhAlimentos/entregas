@@ -219,7 +219,7 @@ const IDB = { db:null,
  * A cada 10 min (e quando o app volta para a frente) lê o sw.js do site: se a versão (V) mudou, há tela nova.
  * Motorista/ajudante: recarrega sozinho quando ninguém está preenchendo nada (registros já ficam guardados no celular).
  * Gestão ou com algo em preenchimento: mostra a faixa "Nova versão do app" com o botão Atualizar. */
-const APP_V = "entregas-v26"; // manter igual ao V do sw.js
+const APP_V = "entregas-v27"; // manter igual ao V do sw.js
 function preenchendo(){
   if(camStream||S.abAberto||S.sync.rodando) return true;
   const a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value) return true;
@@ -1618,21 +1618,70 @@ function acaoSeparacao(a,el){
  * Volumes = qtde / unidades por caixa (mesma conta do ERP nas vendas). Valor = total do item no pedido (líquido de desconto). */
 S.af={D:null,ger:"",carregando:false,dim:"marca",sel:"",q:"",modo:"com"};
 async function carregarAf(){ S.af.carregando=true; render();
-  try{ const j=await api("api_romaneios",S.token); S.af.D=j.afaturar||null; S.af.ger=j.gerado||""; S.gr=S.gr||{modo:"rom",sel:[],rota:"",data:"",D:null}; S.gr.D=j; }
+  try{ const j=await api("api_romaneios",S.token); S.af.D=j.afaturar||null; S.af.ger=j.gerado||""; S.gr=S.gr||{modo:"rom",sel:[],rota:"",data:"",D:null}; S.gr.D=j;
+    S.af.ag=j.agend&&!j.agend.erro?j.agend:null; S.af.agErro=j.agend&&j.agend.erro||""; S.af.rt=null; }
   catch(e){ toast("A faturar: "+e.message); }
   S.af.carregando=false; render(); }
 const afSa=s=>String(s??"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
 function afLinhas(){
   const f=S.af, D=f.D; if(!D) return [];
+  const RT=afRotas();
   const qs=afSa(f.q.trim()).split(/\s+/).filter(Boolean), di={marca:2,grupo:4,tipo:6}[f.dim], out=[];
   for(const [ped,pro,qt,tot] of D.itens){
     const p=D.prod[pro]||["Produto "+pro,0,"",0,"",0,"",1], pd=D.ped[ped]||[0,0,"",0], rom=pd[0]||0;
     if(f.modo==="com"&&!rom) continue; if(f.modo==="sem"&&rom) continue;
     if(qs.length){ const tx=afSa(pro+" "+p[0]+" "+p[2]+" "+p[4]+" "+p[6]); if(!qs.every(w=>tx.includes(w))) continue; }
     const g=(p[di]||"(sem "+f.dim+")").trim(); if(f.sel&&g!==f.sel) continue;
-    out.push({ped,pro,qt,tot,vol:qt/(p[7]||1),nome:p[0],g,rom,cli:pd[1]});
+    out.push({ped,pro,qt,tot,vol:qt/(p[7]||1),nome:p[0],g,rom,cli:pd[1],rota:(rom&&RT.rom[rom]?RT.rom[rom][0]:RT.ped[ped])||"A definir"}); // pedido com romaneio conta na rota do romaneio
   }
   return out;
+}
+/* 04/12/2026 (Alex): rota vem da planilha "Agendamentos Clientes" (nuvem), lida pelo Apps Script (j.agend, cache 10 min):
+ *   ag.rotas = aba Rotas F:G [rota, cidade] (texto com código no início = cliente fixo; "(...)" ignorado); ag.esc = escala da aba 2026 [data, rota, placa].
+ * Ordem: romaneio com placa que está na escala (data do romaneio até +6 dias) > cliente fixo > cidade de uma rota só >
+ *   cidade em várias rotas: a que está na escala nos próximos dias (a partir da data do romaneio) > a que mais aparece no mesmo romaneio > rota de entrega do cliente no ERP.
+ * Sem saída: "A definir: <cidade>". Sem a planilha (erro), usa a tabela fixa S.rotasFix. Memo por carga dos dados. */
+function afTabRotas(){
+  const AG=S.af.ag; if(!AG||!(AG.rotas||[]).length) return S.rotasFix||[];
+  if(S.af.tab&&S.af.tab.src===AG) return S.af.tab.R;
+  const m=new Map();
+  for(const [n,c] of AG.rotas){ let o=m.get(n); if(!o){ o={n,ci:[],cl:[]}; m.set(n,o); }
+    const cod=String(c).match(/^(\d{3,6})\b/); if(cod){ o.cl.push(Number(cod[1])); continue; }
+    let x=normCid(String(c).replace(/\(.*?\)/g," ").replace(/^\s*interior de\s+/i,"")); if(x==="FREDERICO") x="FREDERICO WESTPHALEN";
+    if(x&&!o.ci.includes(x)) o.ci.push(x); }
+  S.af.tab={src:AG,R:[...m.values()]}; return S.af.tab.R;
+}
+function afRotas(){
+  const D=S.af.D, R=afTabRotas(), esc=(S.af.ag&&S.af.ag.esc)||[]; if(!D) return {ped:{},rom:{}};
+  const chave=(S.cliMap?S.cliMap.size:0)+"|"+R.length+"|"+esc.length+"|"+S.af.ger; if(S.af.rt&&S.af.rt.k===chave) return S.af.rt;
+  const erp=new Map(); ((S.gr&&S.gr.D&&S.gr.D.rotas)||[]).forEach(r=>{ const n=normCid(nomeRotaCurto(r.nome)); r.clientes.forEach(c=>{ if(!erp.has(c)) erp.set(c,[]); erp.get(c).push(n); }); });
+  const mais=(d,n)=>{ const x=new Date(d+"T12:00:00"); x.setDate(x.getDate()+n); return x.toISOString().slice(0,10); };
+  const dRom=r=>((D.rom||{})[r]||[])[0]||hoje();
+  // rota do romaneio pela placa na escala
+  const romEsc={};
+  for(const r of Object.keys(D.rom||{})){ const [d,pl]=D.rom[r], p=String(pl||"").toUpperCase().replace(/[^A-Z0-9]/g,""); if(!p) continue;
+    const ok=esc.filter(e=>e[2]===p&&e[0]>=(d||"")&&e[0]<=mais(d||hoje(),6)).sort((a,b)=>a[0]<b[0]?-1:1); if(ok.length) romEsc[r]=ok[0][1]; }
+  // rota na escala mais cedo a partir da data (cidade em várias rotas)
+  const naEsc=(l,d)=>{ const ini=d||hoje(), fim=mais(ini,7); let b=null; for(const e of esc){ if(e[0]<ini||e[0]>fim) continue; const n=l.find(x=>normCid(x)===normCid(e[1])); if(n&&(!b||e[0]<b[0])) b=[e[0],n]; } return b&&b[1]; };
+  const cand={}, ped={}, cert={};
+  for(const [p,v] of Object.entries(D.ped)){ const cli=v[1], c=S.cliMap&&S.cliMap.get(cli), cid=c?normCid(c.ci):"";
+    if(v[0]&&romEsc[v[0]]){ ped[p]=romEsc[v[0]]; continue; }
+    const fixa=R.find(r=>(r.cl||[]).includes(Number(cli)));
+    cand[p]={cid:c?c.ci:"",l:fixa?[fixa.n]:R.filter(r=>r.ci.includes(cid)).map(r=>r.n)};
+    if(cand[p].l.length===1){ ped[p]=cand[p].l[0]; if(v[0]){ const k=cert[v[0]]||(cert[v[0]]={}); k[ped[p]]=(k[ped[p]]||0)+1; } } }
+  for(const [p,x] of Object.entries(cand)){ if(ped[p]) continue; const v=D.ped[p];
+    if(!x.l.length){ ped[p]=x.cid?"Sem rota: "+x.cid:"Cliente sem cadastro"; continue; }
+    const k=cert[v[0]]||{}, best=x.l.map(n=>[n,k[n]||0]).sort((a,b)=>b[1]-a[1]);
+    if(best[0][1]>0&&best[0][1]>(best[1]?.[1]||0)){ ped[p]=best[0][0]; continue; }
+    const ne=naEsc(x.l,v[0]?dRom(v[0]):hoje()); if(ne){ ped[p]=ne; continue; }
+    const e=erp.get(v[1])||[], viaErp=x.l.find(n=>e.includes(normCid(n)));
+    ped[p]=viaErp||"A definir: "+x.cid; }
+  const rom={}, val={};
+  for(const [p,,,tot] of D.itens){ const r=(D.ped[p]||[])[0]; if(!r) continue; const m=val[r]||(val[r]={}); m[ped[p]]=(m[ped[p]]||0)+tot; }
+  const real=n=>!/^(A definir|Sem rota|Cliente sem)/.test(n);
+  for(const r of Object.keys(val)){ const erpN=((D.rom||{})[r]||[])[4], ord=Object.entries(val[r]).sort((a,b)=>(real(b[0])-real(a[0]))||b[1]-a[1]).map(e=>e[0]);
+    const prin=romEsc[r]||(erpN?nomeRotaCurto(erpN):ord[0]); rom[r]=[prin,...ord.filter(n=>n!==prin&&real(n))]; }
+  return (S.af.rt={k:chave,ped,rom});
 }
 function afAgrupa(L,chave){ const m=new Map(); for(const x of L){ const k=chave(x); let a=m.get(k); if(!a){ a={k,qt:0,vol:0,tot:0,peds:new Set(),clis:new Set(),x}; m.set(k,a); } a.qt+=x.qt; a.vol+=x.vol; a.tot+=x.tot; a.peds.add(x.ped); a.clis.add(x.cli); } return [...m.values()].sort((a,b)=>b.tot-a.tot); }
 function vAfaturar(){
@@ -1661,11 +1710,19 @@ function vAfaturar(){
       ${G.slice(0,80).map(a=>`<tr data-a="afSel" data-v="${esc(f.sel?"":a.k)}" style="cursor:pointer"><td><b>${esc(a.k)}</b><div class="small dim">${fmtN(a.peds.size)} pedido(s)</div></td><td class="n">${fmtN(a.qt)}</td><td class="n">${fmtN(a.vol,1)}</td><td class="n">${fmtN(a.tot,2)}</td></tr>`).join("")}</tbody></table></div>
       ${G.length>80?`<div class="small mut" style="margin-top:8px">Mostrando 80 de ${G.length}. Use a busca.</div>`:""}</div>`;
   if(f.modo!=="sem"){ const RR=afAgrupa(L.filter(x=>x.rom),x=>x.rom).sort((a,b)=>b.k-a.k);
-    h+=`<div class="card"><h3>Por romaneio</h3><div class="tbl" style="margin-top:8px"><table><thead><tr><th>Romaneio</th><th class="n">Ped.</th><th class="n">Qtde</th><th class="n">Vol.</th><th class="n">Valor R$</th></tr></thead><tbody>
-      ${RR.map(a=>{ const r=(D.rom||{})[a.k]||["","",""], ob=String(r[2]||"").replace(/\s+/g," ").trim();
-        return `<tr><td><b>${esc(a.k)}</b><div class="small dim">${r[0]?dBR(r[0]):""}${r[1]?" · "+esc(r[1]):""}${ob?" · "+esc(ob):""}</div></td><td class="n">${fmtN(a.peds.size)}</td><td class="n">${fmtN(a.qt)}</td><td class="n">${fmtN(a.vol,1)}</td><td class="n">${fmtN(a.tot,2)}</td></tr>`; }).join("")||`<tr><td colspan="5" class="mut">Nenhum pedido com romaneio.</td></tr>`}</tbody></table></div></div>`; }
+    const RTr=afRotas().rom;
+    h+=`<div class="card"><h3>Por romaneio</h3><div class="tbl" style="margin-top:8px"><table><thead><tr><th>Romaneio</th><th>Rota</th><th class="n">Ped.</th><th class="n">Qtde</th><th class="n">Vol.</th><th class="n">Valor R$</th></tr></thead><tbody>
+      ${RR.map(a=>{ const r=(D.rom||{})[a.k]||["","",""], ob=String(r[2]||"").replace(/\s+/g," ").trim(), rt=RTr[a.k]||[];
+        return `<tr><td><b>${esc(a.k)}</b><div class="small dim">${r[0]?dBR(r[0]):""}${r[1]?" · "+esc(r[1]):""}${ob?" · "+esc(ob):""}</div></td><td><b>${esc(rt[0]||"—")}</b>${rt.length>1?`<div class="small dim">+ ${esc(rt.slice(1,3).join(", "))}${rt.length>3?` e mais ${rt.length-3}`:""}</div>`:""}</td><td class="n">${fmtN(a.peds.size)}</td><td class="n">${fmtN(a.qt)}</td><td class="n">${fmtN(a.vol,1)}</td><td class="n">${fmtN(a.tot,2)}</td></tr>`; }).join("")||`<tr><td colspan="6" class="mut">Nenhum pedido com romaneio.</td></tr>`}</tbody></table></div></div>`; }
   else h+=`<div class="card note">Pedidos sem romaneio: ainda não foram para a carga.</div>`;
   h+=`</div>`;
+  // 04/12/2026 (Alex): total por rota (rota do pedido pela cidade do cliente, tabela rota × cidade da planilha)
+  const RO=afAgrupa(L,x=>x.rota).sort((a,b)=>(/^(A definir|Sem rota|Cliente sem)/.test(a.k)-/^(A definir|Sem rota|Cliente sem)/.test(b.k))||b.tot-a.tot);
+  h+=`<div class="card" style="margin-bottom:14px"><h3>Por rota (${fmtN(RO.length)})</h3><div class="small mut">${S.af.ag?"Rota da planilha Agendamentos. Romaneio conta inteiro numa rota: a da escala pela placa; sem placa, a das cidades dos clientes (aba Rotas) com mais valor. Sem romaneio: cidade do cliente; cidade em mais de uma rota, a que está na escala dos próximos dias.":"Planilha Agendamentos indisponível agora"+(S.af.agErro?" ("+esc(S.af.agErro)+")":"")+": rota pela tabela fixa de cidades."}</div>
+    <div class="tbl" style="margin-top:8px"><table><thead><tr><th>Rota</th><th class="n">Ped.</th><th class="n">Qtde</th><th class="n">Vol.</th><th class="n">Valor R$</th></tr></thead><tbody>
+    ${RO.map(a=>{ const roms=[...new Set(L.filter(x=>x.rota===a.k&&x.rom).map(x=>x.rom))].sort();
+      return `<tr><td><b>${esc(a.k)}</b>${roms.length?`<div class="small dim">romaneio ${esc(roms.join(", "))}</div>`:f.modo!=="sem"?`<div class="small dim">sem romaneio</div>`:""}</td><td class="n">${fmtN(a.peds.size)}</td><td class="n">${fmtN(a.qt)}</td><td class="n">${fmtN(a.vol,1)}</td><td class="n">${fmtN(a.tot,2)}</td></tr>`; }).join("")}
+    <tr><td><b>Total</b></td><td class="n"><b>${fmtN(T.peds.size)}</b></td><td class="n"><b>${fmtN(T.qt)}</b></td><td class="n"><b>${fmtN(T.vol,1)}</b></td><td class="n"><b>${fmtN(T.tot,2)}</b></td></tr></tbody></table></div></div>`;
   const PR=afAgrupa(L,x=>x.pro);
   h+=`<div class="card"><h3>Por produto (${fmtN(PR.length)})</h3><div class="tbl" style="margin-top:8px"><table><thead><tr><th class="n">Cód.</th><th>Produto</th><th class="n">Qtde</th><th class="n">Vol.</th><th class="n">Valor R$</th><th class="n hide-m">Ped.</th></tr></thead><tbody>
     ${PR.slice(0,150).map(a=>`<tr><td class="n">${esc(a.k)}</td><td>${esc(a.x.nome)}<div class="small dim">${esc(a.x.g)}</div></td><td class="n">${fmtN(a.qt)}</td><td class="n">${fmtN(a.vol,1)}</td><td class="n">${fmtN(a.tot,2)}</td><td class="n hide-m">${fmtN(a.peds.size)}</td></tr>`).join("")}
