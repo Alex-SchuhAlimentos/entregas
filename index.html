@@ -219,7 +219,7 @@ const IDB = { db:null,
  * A cada 10 min (e quando o app volta para a frente) lê o sw.js do site: se a versão (V) mudou, há tela nova.
  * Motorista/ajudante: recarrega sozinho quando ninguém está preenchendo nada (registros já ficam guardados no celular).
  * Gestão ou com algo em preenchimento: mostra a faixa "Nova versão do app" com o botão Atualizar. */
-const APP_V = "entregas-v23"; // manter igual ao V do sw.js
+const APP_V = "entregas-v24"; // manter igual ao V do sw.js
 function preenchendo(){
   if(camStream||S.abAberto||S.sync.rodando) return true;
   const a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value) return true;
@@ -276,7 +276,7 @@ function entrouOk(){
 }
 function montarAbas(){
   const t=$("#tabs"); if(!S.me){ t.hidden=true; return; }
-  const abas = S.me.perfil==="GESTOR" ? [["motorista","Motorista"],["roteirizar","Roteirizar"],/* aba Separação fica de reserva (o ERP já imprime na ordem da rota): ["separacao","Separação"], */["painel","Painel"],["premio","🏆 Prêmio"],["canhotos","Canhotos"],["usuarios","Usuários"],["sair","Sair"]] : [];
+  const abas = S.me.perfil==="GESTOR" ? [["motorista","Motorista"],["roteirizar","Roteirizar"],["afaturar","📦 A Faturar"],/* aba Separação fica de reserva (o ERP já imprime na ordem da rota): ["separacao","Separação"], */["painel","Painel"],["premio","🏆 Prêmio"],["canhotos","Canhotos"],["usuarios","Usuários"],["sair","Sair"]] : [];
   t.innerHTML = abas.map(([v,n])=>`<button data-tab="${v}" class="${S.view===v?"on":""}">${n}</button>`).join(""); t.hidden=!abas.length; // motorista/ajudante: sem abas (Sair fica no rodapé)
 }
 function vLogin(){
@@ -1611,6 +1611,77 @@ function acaoSeparacao(a,el){
     S.view="roteirizar"; render(); window.scrollTo(0,0); toast("Rota montada na ordem da separação. Escolha o caminhão e o motorista e salve."); return; }
 }
 
+/* ================= A FATURAR (04/12/2026, pedido do Alex) =================
+ * Itens de pedidos não faturados, com e sem romaneio, filtrando por marca/grupo/tipo/produto (ex.: "panettone").
+ * Fonte: romaneios.json do servidor (a cada 10 min), chave afaturar = {prod:{cod:[nome,marca,nomeMarca,grupo,nomeGrupo,tipo,nomeTipo,unPorVolume]},
+ *   ped:{pedido:[romaneio(0=sem),cliente,entrega,vendedor]}, rom:{romaneio:[data,placa,obs]}, itens:[[pedido,produto,qtde,total]]}.
+ * Volumes = qtde / unidades por caixa (mesma conta do ERP nas vendas). Valor = total do item no pedido (líquido de desconto). */
+S.af={D:null,ger:"",carregando:false,dim:"marca",sel:"",q:"",modo:"com"};
+async function carregarAf(){ S.af.carregando=true; render();
+  try{ const j=await api("api_romaneios",S.token); S.af.D=j.afaturar||null; S.af.ger=j.gerado||""; S.gr=S.gr||{modo:"rom",sel:[],rota:"",data:"",D:null}; S.gr.D=j; }
+  catch(e){ toast("A faturar: "+e.message); }
+  S.af.carregando=false; render(); }
+const afSa=s=>String(s??"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
+function afLinhas(){
+  const f=S.af, D=f.D; if(!D) return [];
+  const qs=afSa(f.q.trim()).split(/\s+/).filter(Boolean), di={marca:2,grupo:4,tipo:6}[f.dim], out=[];
+  for(const [ped,pro,qt,tot] of D.itens){
+    const p=D.prod[pro]||["Produto "+pro,0,"",0,"",0,"",1], pd=D.ped[ped]||[0,0,"",0], rom=pd[0]||0;
+    if(f.modo==="com"&&!rom) continue; if(f.modo==="sem"&&rom) continue;
+    if(qs.length){ const tx=afSa(pro+" "+p[0]+" "+p[2]+" "+p[4]+" "+p[6]); if(!qs.every(w=>tx.includes(w))) continue; }
+    const g=(p[di]||"(sem "+f.dim+")").trim(); if(f.sel&&g!==f.sel) continue;
+    out.push({ped,pro,qt,tot,vol:qt/(p[7]||1),nome:p[0],g,rom,cli:pd[1]});
+  }
+  return out;
+}
+function afAgrupa(L,chave){ const m=new Map(); for(const x of L){ const k=chave(x); let a=m.get(k); if(!a){ a={k,qt:0,vol:0,tot:0,peds:new Set(),clis:new Set(),x}; m.set(k,a); } a.qt+=x.qt; a.vol+=x.vol; a.tot+=x.tot; a.peds.add(x.ped); a.clis.add(x.cli); } return [...m.values()].sort((a,b)=>b.tot-a.tot); }
+function vAfaturar(){
+  const f=S.af, D=f.D, R$=n=>"R$ "+fmtN(n,2);
+  const chip=(a,v,l,on)=>`<button data-a="${a}" data-v="${esc(v)}" class="${on?"on":""}">${l}</button>`;
+  let h=`<div class="card grid" style="margin-bottom:14px">
+    <div class="row" style="justify-content:space-between"><div><h2>A faturar</h2><div class="small mut">Pedidos ainda não faturados · ${f.ger?"posição do ERP de "+dtBR(f.ger):"carregando…"} · atualiza a cada 10 min</div></div>
+      <button data-a="afAtualizar" ${f.carregando?"disabled":""}>${f.carregando?"Carregando…":"↻ Atualizar"}</button></div>
+    <label class="f"><span class="lbl">Procurar</span><input id="afq" value="${esc(f.q)}" placeholder="Produto, marca, grupo ou tipo — ex.: panettone" autocomplete="off" style="font-size:16px;min-height:46px"></label>
+    <div class="row"><span class="lbl">Pedidos</span><div class="chips">${chip("afModo","com","Com romaneio",f.modo==="com")}${chip("afModo","sem","Sem romaneio",f.modo==="sem")}${chip("afModo","todos","Todos",f.modo==="todos")}</div>
+      <span class="lbl" style="margin-left:8px">Agrupar por</span><div class="chips">${chip("afDim","marca","Marca",f.dim==="marca")}${chip("afDim","grupo","Grupo",f.dim==="grupo")}${chip("afDim","tipo","Tipo de produto",f.dim==="tipo")}</div></div>
+    ${f.sel?`<div class="row"><span class="pill acc">${esc({marca:"Marca",grupo:"Grupo",tipo:"Tipo"}[f.dim])}: ${esc(f.sel)}</span><button class="ghost" data-a="afSel" data-v="" style="min-height:32px;padding:4px 10px">✕ tirar filtro</button></div>`:""}
+  </div>`;
+  if(!D) return h+`<div class="card empty"><h3>${f.carregando?"Carregando…":"Sem dados do servidor"}</h3><p>${f.carregando?"Buscando os pedidos a faturar.":"O servidor da empresa ainda não mandou os itens a faturar. Tente atualizar."}</p></div>`;
+  const L=afLinhas();
+  if(!L.length) return h+`<div class="card empty"><h3>Nada encontrado</h3><p>Nenhum item a faturar com esse filtro${f.modo==="com"?" em pedidos com romaneio":f.modo==="sem"?" em pedidos sem romaneio":""}.</p></div>`;
+  const T=afAgrupa(L,()=>"t")[0];
+  h+=`<div class="kpis" style="margin-bottom:14px">
+    <div class="kpi acc"><span class="lbl">Valor líquido</span><b style="font-size:24px;white-space:nowrap">${R$(T.tot)}</b><span class="s">itens dos pedidos</span></div>
+    <div class="kpi"><span class="lbl">Quantidade</span><b>${fmtN(T.qt)}</b><span class="s">unidades</span></div>
+    <div class="kpi info"><span class="lbl">Volumes</span><b>${fmtN(T.vol,1)}</b><span class="s">caixas (embalagem do produto)</span></div>
+    <div class="kpi"><span class="lbl">Pedidos</span><b>${fmtN(T.peds.size)}</b><span class="s">${fmtN(T.clis.size)} cliente(s)</span></div></div>`;
+  const G=afAgrupa(L,x=>x.g), nomeDim={marca:"Marca",grupo:"Grupo",tipo:"Tipo de produto"}[f.dim];
+  h+=`<div class="grid g2" style="align-items:start;margin-bottom:14px">
+    <div class="card"><h3>Por ${nomeDim.toLowerCase()}</h3><div class="small mut">Toque para ver só ${f.dim==="marca"?"essa marca":f.dim==="grupo"?"esse grupo":"esse tipo"}</div><div class="tbl" style="margin-top:8px"><table><thead><tr><th>${nomeDim}</th><th class="n">Qtde</th><th class="n">Vol.</th><th class="n">Valor R$</th></tr></thead><tbody>
+      ${G.slice(0,80).map(a=>`<tr data-a="afSel" data-v="${esc(f.sel?"":a.k)}" style="cursor:pointer"><td><b>${esc(a.k)}</b><div class="small dim">${fmtN(a.peds.size)} pedido(s)</div></td><td class="n">${fmtN(a.qt)}</td><td class="n">${fmtN(a.vol,1)}</td><td class="n">${fmtN(a.tot,2)}</td></tr>`).join("")}</tbody></table></div>
+      ${G.length>80?`<div class="small mut" style="margin-top:8px">Mostrando 80 de ${G.length}. Use a busca.</div>`:""}</div>`;
+  if(f.modo!=="sem"){ const RR=afAgrupa(L.filter(x=>x.rom),x=>x.rom).sort((a,b)=>b.k-a.k);
+    h+=`<div class="card"><h3>Por romaneio</h3><div class="tbl" style="margin-top:8px"><table><thead><tr><th>Romaneio</th><th class="n">Ped.</th><th class="n">Qtde</th><th class="n">Vol.</th><th class="n">Valor R$</th></tr></thead><tbody>
+      ${RR.map(a=>{ const r=(D.rom||{})[a.k]||["","",""], ob=String(r[2]||"").replace(/\s+/g," ").trim();
+        return `<tr><td><b>${esc(a.k)}</b><div class="small dim">${r[0]?dBR(r[0]):""}${r[1]?" · "+esc(r[1]):""}${ob?" · "+esc(ob):""}</div></td><td class="n">${fmtN(a.peds.size)}</td><td class="n">${fmtN(a.qt)}</td><td class="n">${fmtN(a.vol,1)}</td><td class="n">${fmtN(a.tot,2)}</td></tr>`; }).join("")||`<tr><td colspan="5" class="mut">Nenhum pedido com romaneio.</td></tr>`}</tbody></table></div></div>`; }
+  else h+=`<div class="card note">Pedidos sem romaneio: ainda não foram para a carga.</div>`;
+  h+=`</div>`;
+  const PR=afAgrupa(L,x=>x.pro);
+  h+=`<div class="card"><h3>Por produto (${fmtN(PR.length)})</h3><div class="tbl" style="margin-top:8px"><table><thead><tr><th class="n">Cód.</th><th>Produto</th><th class="n">Qtde</th><th class="n">Vol.</th><th class="n">Valor R$</th><th class="n hide-m">Ped.</th></tr></thead><tbody>
+    ${PR.slice(0,150).map(a=>`<tr><td class="n">${esc(a.k)}</td><td>${esc(a.x.nome)}<div class="small dim">${esc(a.x.g)}</div></td><td class="n">${fmtN(a.qt)}</td><td class="n">${fmtN(a.vol,1)}</td><td class="n">${fmtN(a.tot,2)}</td><td class="n hide-m">${fmtN(a.peds.size)}</td></tr>`).join("")}
+    <tr><td></td><td><b>Total</b></td><td class="n"><b>${fmtN(T.qt)}</b></td><td class="n"><b>${fmtN(T.vol,1)}</b></td><td class="n"><b>${fmtN(T.tot,2)}</b></td><td class="n hide-m"><b>${fmtN(T.peds.size)}</b></td></tr></tbody></table></div>
+    ${PR.length>150?`<div class="small mut" style="margin-top:8px">Mostrando 150 de ${PR.length} produtos (o total soma todos). Use a busca.</div>`:""}
+    <div class="small mut" style="margin-top:8px">Volumes = unidades ÷ unidades por caixa (mesma conta do ERP). Valor = total dos itens no pedido, já com desconto.</div></div>`;
+  return h;
+}
+function acaoAf(a,el){
+  const v=el.dataset.v;
+  if(a==="afAtualizar"){ carregarAf(); return; }
+  if(a==="afModo"){ S.af.modo=v; render(); return; }
+  if(a==="afDim"){ S.af.dim=v; S.af.sel=""; render(); return; }
+  if(a==="afSel"){ S.af.sel=v||""; render(); window.scrollTo(0,0); return; }
+}
+
 /* ================= navegação e eventos ================= */
 function render(){
   const app=$("#app"); montarAbas(); app.classList.toggle("largo",S.view==="usuarios");
@@ -1621,6 +1692,7 @@ function render(){
   else if(S.view==="usuarios"){ if(!S.usrOk) carregarUsuarios(); app.innerHTML=vUsuarios(); }
   else if(S.view==="separacao"){ app.innerHTML=vSeparacao(); }
   else if(S.view==="premio"){ app.innerHTML=vPremio(); }
+  else if(S.view==="afaturar"){ if(!S.af.D&&!S.af.carregando&&!S.af.tentou){ S.af.tentou=1; carregarAf(); } app.innerHTML=vAfaturar(); }
   pos();
 }
 document.addEventListener("click",ev=>{
@@ -1635,12 +1707,14 @@ document.addEventListener("click",ev=>{
   else if(S.view==="usuarios") acaoUsuarios(a,b);
   else if(S.view==="separacao") acaoSeparacao(a,b);
   else if(S.view==="premio") acaoPremio(a,b);
+  else if(S.view==="afaturar") acaoAf(a,b);
 });
 document.addEventListener("keydown",ev=>{ if(ev.key==="Enter"&&S.view==="login"&&(ev.target.id==="lgPin"||ev.target.id==="lgUser")) entrar(); if(ev.key==="Escape") document.querySelector(".lb")?.remove(); });
 let tBusca=null;
 document.addEventListener("input",ev=>{
   const t=ev.target;
   if(t.id==="busca"){ clearTimeout(tBusca); tBusca=setTimeout(()=>{ lerEd(); S.busca=t.value; const p=t.selectionStart; render(); const n=$("#busca"); if(n){ n.focus(); n.setSelectionRange(p,p);} },200); }
+  if(t.id==="afq"){ clearTimeout(tBusca); tBusca=setTimeout(()=>{ S.af.q=t.value; const p=t.selectionStart; render(); const n=$("#afq"); if(n){ n.focus(); n.setSelectionRange(p,p);} },250); }
   if(t.id==="qc"){ clearTimeout(tBusca); tBusca=setTimeout(()=>{ S.qc=t.value; const p=t.selectionStart; render(); const n=$("#qc"); if(n){ n.focus(); n.setSelectionRange(p,p);} },250); }
 });
 document.addEventListener("toggle",ev=>{ if(ev.target.id==="fatBox") S.fatAberto=ev.target.open; },true);
