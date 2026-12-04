@@ -219,7 +219,7 @@ const IDB = { db:null,
  * A cada 10 min (e quando o app volta para a frente) lê o sw.js do site: se a versão (V) mudou, há tela nova.
  * Motorista/ajudante: recarrega sozinho quando ninguém está preenchendo nada (registros já ficam guardados no celular).
  * Gestão ou com algo em preenchimento: mostra a faixa "Nova versão do app" com o botão Atualizar. */
-const APP_V = "entregas-v24"; // manter igual ao V do sw.js
+const APP_V = "entregas-v25"; // manter igual ao V do sw.js
 function preenchendo(){
   if(camStream||S.abAberto||S.sync.rodando) return true;
   const a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value) return true;
@@ -1650,8 +1650,10 @@ function vAfaturar(){
   const L=afLinhas();
   if(!L.length) return h+`<div class="card empty"><h3>Nada encontrado</h3><p>Nenhum item a faturar com esse filtro${f.modo==="com"?" em pedidos com romaneio":f.modo==="sem"?" em pedidos sem romaneio":""}.</p></div>`;
   const T=afAgrupa(L,()=>"t")[0];
+  // 04/12/2026: o Gerenciador de Pedido do ERP filtrado por marca mostra o TOTAL DO PEDIDO INTEIRO (todas as marcas) -> mostrar os dois
+  let totPed=0; if(f.q||f.sel){ for(const it of D.itens) if(T.peds.has(it[0])) totPed+=it[3]; }
   h+=`<div class="kpis" style="margin-bottom:14px">
-    <div class="kpi acc"><span class="lbl">Valor líquido</span><b style="font-size:24px;white-space:nowrap">${R$(T.tot)}</b><span class="s">itens dos pedidos</span></div>
+    <div class="kpi acc"><span class="lbl">Valor líquido</span><b style="font-size:24px;white-space:nowrap">${R$(T.tot)}</b><span class="s">só dos itens filtrados${totPed?` · pedidos inteiros (todas as marcas) ${R$(totPed)}, como no ERP`:""}</span></div>
     <div class="kpi"><span class="lbl">Quantidade</span><b>${fmtN(T.qt)}</b><span class="s">unidades</span></div>
     <div class="kpi info"><span class="lbl">Volumes</span><b>${fmtN(T.vol,1)}</b><span class="s">caixas (embalagem do produto)</span></div>
     <div class="kpi"><span class="lbl">Pedidos</span><b>${fmtN(T.peds.size)}</b><span class="s">${fmtN(T.clis.size)} cliente(s)</span></div></div>`;
