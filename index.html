@@ -219,7 +219,7 @@ const IDB = { db:null,
  * A cada 10 min (e quando o app volta para a frente) lê o sw.js do site: se a versão (V) mudou, há tela nova.
  * Motorista/ajudante: recarrega sozinho quando ninguém está preenchendo nada (registros já ficam guardados no celular).
  * Gestão ou com algo em preenchimento: mostra a faixa "Nova versão do app" com o botão Atualizar. */
-const APP_V = "entregas-v30"; // manter igual ao V do sw.js
+const APP_V = "entregas-v31"; // manter igual ao V do sw.js
 function preenchendo(){
   if(camStream||S.abAberto||S.sync.rodando) return true;
   const a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value) return true;
@@ -234,7 +234,7 @@ async function verVersao(){
     try{ const reg=await navigator.serviceWorker.getRegistration(); if(reg) reg.update(); }catch(e){}
     let tent={}; try{ tent=JSON.parse(sessionStorage.getItem("appV")||"{}"); }catch(e){}
     const recente=tent.v===m[1]&&Date.now()-tent.t<30*60000; // já recarregou há pouco e o sinal fraco trouxe a cópia velha: não fica em laço
-    const operacional=!S.me||S.me.perfil!=="GESTOR";
+    const operacional=!S.me||(S.me.perfil!=="GESTOR"&&S.me.perfil!=="COMERCIAL");
     if(operacional&&!recente&&!preenchendo()){
       try{ sessionStorage.setItem("appV",JSON.stringify({v:m[1],t:Date.now()})); }catch(e){}
       await salvarLocal(); location.reload(); return;
@@ -267,16 +267,19 @@ async function boot(){
   api("api_me",S.token).then(me=>{ S.me=me; IDB.set("me",me); montarAbas(); render(); }).catch(()=>{});
 }
 function entrouOk(){
-  $("#who").textContent = S.me ? `${S.me.nome} · ${({GESTOR:"Gestão",AJUDANTE:"Ajudante"})[S.me.perfil]||"Motorista"}` : "";
+  $("#who").textContent = S.me ? `${S.me.nome} · ${({GESTOR:"Gestão",AJUDANTE:"Ajudante",COMERCIAL:"Comercial"})[S.me.perfil]||"Motorista"}` : "";
+  // 09/12/2026 (Alex): perfil COMERCIAL (gerente comercial) so ve a aba A Faturar: sem GPS, sem rotas, sem as outras abas
+  if(ehComercial()){ S.view="afaturar"; montarAbas(); render(); carregarBaseComercial(); return; }
   S.view = S.view && S.view!=="login" ? S.view : "motorista";
   montarAbas(); render();
   iniciarGps(); atualizarMinhas(); sincronizar();
   if(S.me&&S.me.perfil==="GESTOR"){ carregarBaseGestor(); }
   else api("api_config",S.token).then(c=>{ S.cfg=c; }).catch(()=>{}); // placas para o abastecimento
 }
+function ehComercial(){ return !!(S.me&&S.me.perfil==="COMERCIAL"); }
 function montarAbas(){
   const t=$("#tabs"); if(!S.me){ t.hidden=true; return; }
-  const abas = S.me.perfil==="GESTOR" ? [["motorista","Motorista"],["roteirizar","Roteirizar"],["afaturar","📦 A Faturar"],/* aba Separação fica de reserva (o ERP já imprime na ordem da rota): ["separacao","Separação"], */["painel","Painel"],["premio","🏆 Prêmio"],["canhotos","Canhotos"],["usuarios","Usuários"],["sair","Sair"]] : [];
+  const abas = ehComercial() ? [["afaturar","📦 A Faturar"],["sair","Sair"]] : S.me.perfil==="GESTOR" ? [["motorista","Motorista"],["roteirizar","Roteirizar"],["afaturar","📦 A Faturar"],/* aba Separação fica de reserva (o ERP já imprime na ordem da rota): ["separacao","Separação"], */["painel","Painel"],["premio","🏆 Prêmio"],["canhotos","Canhotos"],["usuarios","Usuários"],["sair","Sair"]] : [];
   t.innerHTML = abas.map(([v,n])=>`<button data-tab="${v}" class="${S.view===v?"on":""}">${n}</button>`).join(""); t.hidden=!abas.length; // motorista/ajudante: sem abas (Sair fica no rodapé)
 }
 function vLogin(){
@@ -603,6 +606,10 @@ function pos(){
 }
 
 /* ================= gestor: bases ================= */
+async function carregarBaseComercial(){ // 09/12/2026: comercial so precisa dos clientes (cidade -> rota no A Faturar)
+  try{ const cli=await api("api_clientes",S.token); S.cli=cli.clientes; S.cidades=cli.cidades||{}; S.rotasFix=cli.rotas||[]; S.gerado=cli.gerado||""; S.cliMap=new Map(S.cli.map(c=>[c.c,c])); S.af.rt=null; render(); }
+  catch(e){ toast("Não carreguei a base de clientes: "+e.message); }
+}
 async function carregarBaseGestor(){
   try{ const [cli,cfg,fat]=await Promise.all([api("api_clientes",S.token),api("api_config",S.token),api("api_faturamento",S.token)]);
     S.cli=cli.clientes; S.cidades=cli.cidades||{}; S.rotasFix=cli.rotas||[]; S.gerado=cli.gerado||""; S.cliMap=new Map(S.cli.map(c=>[c.c,c])); S.cfg=cfg; S.fat=fat; render();
@@ -1417,7 +1424,7 @@ function vUsuarios(){
   const l=S.usuarios||[];
   return `<div class="grid gU">
    <div class="card"><h2 style="margin-bottom:8px">Acessos</h2>${!S.usrOk?`<div class="empty">Carregando…</div>`:`<div class="tbl"><table><thead><tr><th>Usuário</th><th>Nome</th><th>Perfil</th><th>Situação</th><th>Último acesso</th><th></th></tr></thead><tbody>
-    ${l.map(u=>`<tr><td><b>${esc(u.login)}</b></td><td>${esc(u.nome)}</td><td>${({GESTOR:"Gestão",AJUDANTE:"Ajudante"})[u.perfil]||"Motorista"}</td>
+    ${l.map(u=>`<tr><td><b>${esc(u.login)}</b></td><td>${esc(u.nome)}</td><td>${({GESTOR:"Gestão",AJUDANTE:"Ajudante",COMERCIAL:"Comercial"})[u.perfil]||"Motorista"}</td>
       <td>${u.ativo?(u.temPin?`<span class="pill ok">ativo</span>`:`<span class="pill acc">aguarda 1º acesso</span>`):`<span class="pill bad">bloqueado ${u.bloqueadoEm?dBR(u.bloqueadoEm.slice(0,10)):""}</span>`}</td>
       <td class="small mut">${u.ultimoAcesso?dtBR(u.ultimoAcesso):"—"}${u.sessoes?` · ${u.sessoes} aparelho(s)`:""}</td>
       <td style="white-space:nowrap">${u.login===S.me.login?"":`${u.ativo?`<button class="mini bad" data-a="bloq" data-l="${esc(u.login)}">${S.confBloq===u.login?"Confirmar bloqueio":"Bloquear"}</button>`:`<button class="mini" data-a="desbloq" data-l="${esc(u.login)}">Desbloquear</button>`}
@@ -1427,7 +1434,7 @@ function vUsuarios(){
     <div class="card grid"><h3>${S.usrEd?"Editar acesso":"Novo acesso"}</h3>
       <label class="f"><span class="lbl">Usuário (para entrar no app)</span><input id="uLogin" value="${esc(S.usrEd?.login||"")}" placeholder="ex.: joao (padrão: só o primeiro nome)" autocapitalize="none" autocomplete="off">${S.usrEd?`<span class="small mut">Se trocar, avise a pessoa: ela passa a entrar com o usuário novo e o mesmo PIN.</span>`:""}</label>
       <label class="f"><span class="lbl">Nome (aparece nas rotas e no painel)</span><input id="uNome" value="${esc(S.usrEd?.nome||"")}" placeholder="ex.: João Silva"></label>
-      <label class="f"><span class="lbl">Perfil</span><select id="uPerfil"><option value="MOTORISTA" ${!S.usrEd||S.usrEd.perfil==="MOTORISTA"?"selected":""}>Motorista (só as próprias entregas)</option><option value="AJUDANTE" ${S.usrEd?.perfil==="AJUDANTE"?"selected":""}>Ajudante (entregas da rota em que está escalado)</option><option value="GESTOR" ${S.usrEd?.perfil==="GESTOR"?"selected":""}>Gestão (rotas, painel, canhotos, usuários)</option></select></label>
+      <label class="f"><span class="lbl">Perfil</span><select id="uPerfil"><option value="MOTORISTA" ${!S.usrEd||S.usrEd.perfil==="MOTORISTA"?"selected":""}>Motorista (só as próprias entregas)</option><option value="AJUDANTE" ${S.usrEd?.perfil==="AJUDANTE"?"selected":""}>Ajudante (entregas da rota em que está escalado)</option><option value="GESTOR" ${S.usrEd?.perfil==="GESTOR"?"selected":""}>Gestão (rotas, painel, canhotos, usuários)</option><option value="COMERCIAL" ${S.usrEd?.perfil==="COMERCIAL"?"selected":""}>Comercial (só a aba A Faturar)</option></select></label>
       <div class="row"><button class="pri grow" data-a="salvarUsr">${S.usrEd?"Salvar":"Criar acesso"}</button>${S.usrEd?`<button class="ghost" data-a="cancelUsr">Cancelar</button>`:""}</div></div>
     <div class="note"><b style="color:var(--fg)">Como funciona</b><br>1. Crie o acesso e passe ao motorista o <b>usuário</b> e o link do app.<br>2. No primeiro acesso ele cria o próprio PIN (4 a 8 números). Ninguém mais conhece o PIN.<br>3. Se ele sair da empresa, toque em <b>Bloquear</b>: o acesso cai em até 1 minuto em todos os aparelhos. O histórico e os canhotos dele continuam guardados.<br>4. Esqueceu o PIN? <b>Novo PIN</b> libera criar outro no próximo acesso.</div>
    </div></div>`;
@@ -1743,6 +1750,7 @@ function acaoAf(a,el){
 function render(){
   const app=$("#app"); montarAbas(); app.classList.toggle("largo",S.view==="usuarios");
   if(S.view==="login"){ app.innerHTML=vLogin(); return; }
+  if(ehComercial()&&S.view!=="afaturar") S.view="afaturar"; // comercial: so a aba A Faturar
   if(S.view==="motorista") app.innerHTML=vMotorista();
   else if(S.view==="roteirizar"){ if(!S.ed) novaRota(); if(S.diaAtivo!==S.ed.data) carregarDia(S.ed.data); app.innerHTML=vRoteirizar(); }
   else if(S.view==="painel"||S.view==="canhotos"){ if(S.perAtivo!==S.periodo) carregarPeriodo(); app.innerHTML=S.view==="painel"?vPainel():vCanhotos(); }
