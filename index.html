@@ -219,7 +219,7 @@ const IDB = { db:null,
  * A cada 10 min (e quando o app volta para a frente) lê o sw.js do site: se a versão (V) mudou, há tela nova.
  * Motorista/ajudante: recarrega sozinho quando ninguém está preenchendo nada (registros já ficam guardados no celular).
  * Gestão ou com algo em preenchimento: mostra a faixa "Nova versão do app" com o botão Atualizar. */
-const APP_V = "entregas-v34"; // manter igual ao V do sw.js
+const APP_V = "entregas-v35"; // manter igual ao V do sw.js
 function preenchendo(){
   if(camStream||S.abAberto||S.sync.rodando) return true;
   const a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value) return true;
@@ -1662,7 +1662,8 @@ function afRotas(){
   for(const r of Object.keys(D.rom||{})){ const [d,pl]=D.rom[r], p=String(pl||"").toUpperCase().replace(/[^A-Z0-9]/g,""); if(!p) continue;
     const ok=esc.filter(e=>e[2]===p&&e[0]>=(d||"")&&e[0]<=mais(d||hoje(),6)).sort((a,b)=>a[0]<b[0]?-1:1); if(ok.length) romEsc[r]=ok[0][1]; }
   // rota na escala mais cedo a partir da data (cidade em várias rotas)
-  const naEsc=(l,d)=>{ const ini=d||hoje(), fim=mais(ini,7); let b=null; for(const e of esc){ if(e[0]<ini||e[0]>fim) continue; const n=l.find(x=>normCid(x)===normCid(e[1])); if(n&&(!b||e[0]<b[0])) b=[e[0],n]; } return b&&b[1]; };
+  // 10/12/2026 (Alex): sem limite de 7 dias — vale a próxima saída da cidade em qualquer data preenchida na escala (a planilha vai até +21 dias)
+  const naEsc=(l,d)=>{ const ini=d||hoje(); let b=null; for(const e of esc){ if(e[0]<ini) continue; const n=l.find(x=>normCid(x)===normCid(e[1])); if(n&&(!b||e[0]<b[0])) b=[e[0],n]; } return b&&b[1]; };
   /* 09/12/2026 (Alex): cliente com rota própria (Benedetti, Cotricampo, Kuchak...) = código do cliente na aba Rotas. Carga grande vai em
    * caminhão exclusivo; pequena vai junto com outra rota (código também cadastrado nessa rota, ou a rota da cidade do cliente).
    * Decide a escala: a rota que sai primeiro a partir do dia seguinte ao romaneio (empate = a rota própria); fora da escala = a rota própria. */
