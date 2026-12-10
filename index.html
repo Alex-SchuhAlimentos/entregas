@@ -219,7 +219,7 @@ const IDB = { db:null,
  * A cada 10 min (e quando o app volta para a frente) lê o sw.js do site: se a versão (V) mudou, há tela nova.
  * Motorista/ajudante: recarrega sozinho quando ninguém está preenchendo nada (registros já ficam guardados no celular).
  * Gestão ou com algo em preenchimento: mostra a faixa "Nova versão do app" com o botão Atualizar. */
-const APP_V = "entregas-v33"; // manter igual ao V do sw.js
+const APP_V = "entregas-v34"; // manter igual ao V do sw.js
 function preenchendo(){
   if(camStream||S.abAberto||S.sync.rodando) return true;
   const a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value) return true;
@@ -1724,7 +1724,10 @@ function vAfaturar(){
   h+=`<div class="card"><h3>Por rota (${fmtN(RO.length)})</h3><div class="small mut">${S.af.ag?"Rota da planilha Agendamentos. Romaneio conta inteiro numa rota: a da escala pela placa; sem placa, a das cidades dos clientes (aba Rotas) com mais valor. Sem romaneio: cidade do cliente; cidade em mais de uma rota, a que está na escala dos próximos dias. Cliente com rota própria (Benedetti, Cotricampo…): a rota dele se estiver na escala; senão, a rota em que vai junto.":"Planilha Agendamentos indisponível agora"+(S.af.agErro?" ("+esc(S.af.agErro)+")":"")+": rota pela tabela fixa de cidades."}</div>
     <div class="tbl" style="margin-top:8px"><table><thead><tr><th>Rota</th><th class="n">Ped.</th><th class="n">Qtde</th><th class="n">Vol.</th><th class="n">Valor R$</th><th class="n" title="Clientes diferentes">Posit.</th></tr></thead><tbody>
     ${RO.map(a=>{ const roms=[...new Set(L.filter(x=>x.rota===a.k&&x.rom).map(x=>x.rom))].sort();
-      return `<tr><td><b>${esc(a.k)}</b>${roms.length?`<div class="small dim">romaneio ${esc(roms.join(", "))}</div>`:f.modo!=="sem"?`<div class="small dim">sem romaneio</div>`:""}</td><td class="n">${fmtN(a.peds.size)}</td><td class="n">${fmtN(a.qt)}</td><td class="n">${fmtN(a.vol,1)}</td><td class="n">${fmtN(a.tot,2)}</td><td class="n">${fmtN(a.clis.size)}</td></tr>`; }).join("")}
+      // 10/12/2026 (Alex): cidades de cada rota com nº de pedidos, para ver de onde vem o valor (ex.: Carazinho só na próxima rota da escala)
+      const cm=new Map(); L.forEach(x=>{ if(x.rota!==a.k) return; const c=S.cliMap&&S.cliMap.get(x.cli), n=c&&c.ci?nomeRotaCurto(c.ci):"Sem cadastro"; if(!cm.has(n)) cm.set(n,new Set()); cm.get(n).add(x.ped); });
+      const cs=[...cm.entries()].map(([n,s])=>[n,s.size]).sort((p,q)=>q[1]-p[1]||p[0].localeCompare(q[0])), cTx=cs.slice(0,6).map(([n,q])=>n+" ("+q+")").join(" · ")+(cs.length>6?" · + "+(cs.length-6)+" cidade(s)":"");
+      return `<tr><td><b>${esc(a.k)}</b>${cs.length?`<div class="small mut">${esc(cTx)}</div>`:""}${roms.length?`<div class="small dim">romaneio ${esc(roms.join(", "))}</div>`:f.modo!=="sem"?`<div class="small dim">sem romaneio</div>`:""}</td><td class="n">${fmtN(a.peds.size)}</td><td class="n">${fmtN(a.qt)}</td><td class="n">${fmtN(a.vol,1)}</td><td class="n">${fmtN(a.tot,2)}</td><td class="n">${fmtN(a.clis.size)}</td></tr>`; }).join("")}
     <tr><td><b>Total</b></td><td class="n"><b>${fmtN(T.peds.size)}</b></td><td class="n"><b>${fmtN(T.qt)}</b></td><td class="n"><b>${fmtN(T.vol,1)}</b></td><td class="n"><b>${fmtN(T.tot,2)}</b></td><td class="n"><b>${fmtN(T.clis.size)}</b></td></tr></tbody></table></div></div>`;
   h+=`</div>`;
   if(f.modo!=="sem"){ const RR=afAgrupa(L.filter(x=>x.rom),x=>x.rom).sort((a,b)=>b.k-a.k);
