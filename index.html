@@ -219,7 +219,7 @@ const IDB = { db:null,
  * A cada 10 min (e quando o app volta para a frente) lê o sw.js do site: se a versão (V) mudou, há tela nova.
  * Motorista/ajudante: recarrega sozinho quando ninguém está preenchendo nada (registros já ficam guardados no celular).
  * Gestão ou com algo em preenchimento: mostra a faixa "Nova versão do app" com o botão Atualizar. */
-const APP_V = "entregas-v35"; // manter igual ao V do sw.js
+const APP_V = "entregas-v36"; // manter igual ao V do sw.js
 function preenchendo(){
   if(camStream||S.abAberto||S.sync.rodando) return true;
   const a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value) return true;
@@ -1638,7 +1638,7 @@ function afLinhas(){
 }
 /* 04/12/2026 (Alex): rota vem da planilha "Agendamentos Clientes" (nuvem), lida pelo Apps Script (j.agend, cache 10 min):
  *   ag.rotas = aba Rotas F:G [rota, cidade] (texto com código no início = cliente fixo; "(...)" ignorado); ag.esc = escala da aba 2026 [data, rota, placa].
- * Ordem: romaneio com placa que está na escala (data do romaneio até +6 dias) > cliente fixo > cidade de uma rota só >
+ * Ordem: romaneio com placa que está na escala (data do romaneio até +7 dias; placa em várias rotas = a das cidades do romaneio, 10/12) > cliente fixo > cidade de uma rota só >
  *   cidade em várias rotas: a que está na escala nos próximos dias (a partir da data do romaneio) > a que mais aparece no mesmo romaneio > rota de entrega do cliente no ERP.
  * Sem saída: "A definir: <cidade>". Sem a planilha (erro), usa a tabela fixa S.rotasFix. Memo por carga dos dados. */
 function afTabRotas(){
@@ -1658,9 +1658,19 @@ function afRotas(){
   const mais=(d,n)=>{ const x=new Date(d+"T12:00:00"); x.setDate(x.getDate()+n); return x.toISOString().slice(0,10); };
   const dRom=r=>((D.rom||{})[r]||[])[0]||hoje();
   // rota do romaneio pela placa na escala
+  /* 10/12/2026 (Alex): a mesma placa pode estar em várias rotas na semana (ex.: OZU7D09 em Santa Rosa hoje e Sen. Salgado Filho amanhã).
+   * Janela: dia do romaneio até +7. Ganha a rota que atende as cidades/clientes do romaneio (por valor); empate = a que sai a partir
+   * do dia seguinte ao romaneio (o romaneio de hoje carrega para amanhã), a mais cedo. */
+  const vPed={}, pedRom={};
+  for(const [p,,,tot] of D.itens) vPed[p]=(vPed[p]||0)+tot;
+  for(const [p,v] of Object.entries(D.ped)) if(v[0]) (pedRom[v[0]]=pedRom[v[0]]||[]).push(p);
   const romEsc={};
-  for(const r of Object.keys(D.rom||{})){ const [d,pl]=D.rom[r], p=String(pl||"").toUpperCase().replace(/[^A-Z0-9]/g,""); if(!p) continue;
-    const ok=esc.filter(e=>e[2]===p&&e[0]>=(d||"")&&e[0]<=mais(d||hoje(),6)).sort((a,b)=>a[0]<b[0]?-1:1); if(ok.length) romEsc[r]=ok[0][1]; }
+  for(const r of Object.keys(D.rom||{})){ const [d0,pl]=D.rom[r], d=d0||hoje(), p=String(pl||"").toUpperCase().replace(/[^A-Z0-9]/g,""); if(!p) continue;
+    const ok=esc.filter(e=>e[2]===p&&e[0]>=d&&e[0]<=mais(d,7)); if(!ok.length) continue;
+    const pont=n=>{ const rt=R.find(x=>normCid(x.n)===normCid(n)); if(!rt) return 0; let s=0;
+      for(const pd of pedRom[r]||[]){ const c=D.ped[pd][1], cc=S.cliMap&&S.cliMap.get(c); if((rt.cl||[]).includes(Number(c))||(cc&&rt.ci.includes(normCid(cc.ci)))) s+=vPed[pd]||0; } return s; };
+    const sc=ok.map(e=>[e,pont(e[1])]).sort((a,b)=>(b[1]-a[1])||((a[0][0]===d)-(b[0][0]===d))||(a[0][0]<b[0][0]?-1:a[0][0]>b[0][0]?1:0));
+    romEsc[r]=sc[0][0][1]; }
   // rota na escala mais cedo a partir da data (cidade em várias rotas)
   // 10/12/2026 (Alex): sem limite de 7 dias — vale a próxima saída da cidade em qualquer data preenchida na escala (a planilha vai até +21 dias)
   const naEsc=(l,d)=>{ const ini=d||hoje(); let b=null; for(const e of esc){ if(e[0]<ini) continue; const n=l.find(x=>normCid(x)===normCid(e[1])); if(n&&(!b||e[0]<b[0])) b=[e[0],n]; } return b&&b[1]; };
@@ -1722,7 +1732,7 @@ function vAfaturar(){
       ${G.length>80?`<div class="small mut" style="margin-top:8px">Mostrando 80 de ${G.length}. Use a busca.</div>`:""}</div>`;
   // 04/12/2026 v29 (Alex): Por rota ao lado de Por marca (mais importante); Por romaneio embaixo. Total por rota (rota do pedido pela cidade do cliente, tabela rota × cidade da planilha)
   const RO=afAgrupa(L,x=>x.rota).sort((a,b)=>(/^(A definir|Sem rota|Cliente sem)/.test(a.k)-/^(A definir|Sem rota|Cliente sem)/.test(b.k))||b.tot-a.tot);
-  h+=`<div class="card"><h3>Por rota (${fmtN(RO.length)})</h3><div class="small mut">${S.af.ag?"Rota da planilha Agendamentos. Romaneio conta inteiro numa rota: a da escala pela placa; sem placa, a das cidades dos clientes (aba Rotas) com mais valor. Sem romaneio: cidade do cliente; cidade em mais de uma rota, a que está na escala dos próximos dias. Cliente com rota própria (Benedetti, Cotricampo…): a rota dele se estiver na escala; senão, a rota em que vai junto.":"Planilha Agendamentos indisponível agora"+(S.af.agErro?" ("+esc(S.af.agErro)+")":"")+": rota pela tabela fixa de cidades."}</div>
+  h+=`<div class="card"><h3>Por rota (${fmtN(RO.length)})</h3><div class="small mut">${S.af.ag?"Rota da planilha Agendamentos. Romaneio conta inteiro numa rota: a da escala pela placa (placa em mais de uma rota na semana: a das cidades do romaneio); sem placa, a das cidades dos clientes (aba Rotas) com mais valor. Sem romaneio: cidade do cliente; cidade em mais de uma rota, a que está na escala dos próximos dias. Cliente com rota própria (Benedetti, Cotricampo…): a rota dele se estiver na escala; senão, a rota em que vai junto.":"Planilha Agendamentos indisponível agora"+(S.af.agErro?" ("+esc(S.af.agErro)+")":"")+": rota pela tabela fixa de cidades."}</div>
     <div class="tbl" style="margin-top:8px"><table><thead><tr><th>Rota</th><th class="n">Ped.</th><th class="n">Qtde</th><th class="n">Vol.</th><th class="n">Valor R$</th><th class="n" title="Clientes diferentes">Posit.</th></tr></thead><tbody>
     ${RO.map(a=>{ const roms=[...new Set(L.filter(x=>x.rota===a.k&&x.rom).map(x=>x.rom))].sort();
       // 10/12/2026 (Alex): cidades de cada rota com nº de pedidos, para ver de onde vem o valor (ex.: Carazinho só na próxima rota da escala)
